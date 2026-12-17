@@ -39,10 +39,10 @@ HEATMAP_HOURS = 48
 MAX_HEATMAP_POINTS = 1500
 MAX_ETA_OFFSET_S = 7 * 24 * 3600
 # Route lines sent to the map are simplified. Short trips get zoomed in close, so
-# they keep more detail: about 17 m of the real road for a short trip, growing to
-# about 110 m for a 1,000 mile one, where the screen cannot show the difference.
-LINE_TOLERANCE_MIN_DEG = 0.00015
-LINE_TOLERANCE_MAX_DEG = 0.001
+# they keep more detail: about 2 m of the real road for a short trip, growing to
+# about 7 m for a long one. That stays under a pixel or two even zoomed to street level.
+LINE_TOLERANCE_MIN_DEG = 0.00002
+LINE_TOLERANCE_MAX_DEG = 0.00006
 
 
 class BadRequest(Exception):
