@@ -16,7 +16,8 @@ function Profile({ scores }) {
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-12 w-full" role="img" aria-label="Weather risk along the route">
       <defs>
-        <linearGradient id="profile-stroke" x1="0" x2="1" y1="0" y2="0">
+        {/* userSpaceOnUse: a flat line has no height, and a box-sized gradient would not draw on it */}
+        <linearGradient id="profile-stroke" gradientUnits="userSpaceOnUse" x1="0" x2={W} y1="0" y2="0">
           {scores.map((s, i) => (
             <stop key={i} offset={i / (scores.length - 1)} stopColor={scoreColor(s)} />
           ))}
