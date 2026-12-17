@@ -37,6 +37,8 @@ export default function RouteInsights({
   onCheckpoints,
   simulate,
   onSimulate,
+  forecastStyle,
+  onForecastStyle,
 }) {
   const [open, setOpen] = useState(true)
   const controls = (
@@ -48,6 +50,27 @@ export default function RouteInsights({
         onChange={onSimulate}
       />
       <SwitchRow label="Checkpoints" checked={showCheckpoints} onChange={onCheckpoints} />
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-light text-white">Forecast look</span>
+        <div role="group" aria-label="Forecast look" className="flex rounded-full bg-white/8 p-0.5">
+          {[
+            ['smudge', 'Smudge'],
+            ['clouds', 'Clouds'],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={forecastStyle === value}
+              onClick={() => onForecastStyle(value)}
+              className={`rounded-full px-3 py-1 text-xs font-light transition ${
+                forecastStyle === value ? 'bg-white/85 text-black' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
     </div>
   )
 

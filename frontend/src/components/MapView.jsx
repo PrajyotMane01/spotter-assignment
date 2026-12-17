@@ -21,6 +21,15 @@ const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
 const EMPTY = { type: 'FeatureCollection', features: [] }
 // Leave room for the sidebar when fitting routes
+// Option 1, "smudge": stacked flat lines of growing width and fading opacity,
+// widest first. Widths are pixels at zoom 9.
+const SMUDGE_LAYERS = [
+  { id: 'ribbon-smudge-4', width: 84, opacity: 0.07 },
+  { id: 'ribbon-smudge-3', width: 60, opacity: 0.1 },
+  { id: 'ribbon-smudge-2', width: 40, opacity: 0.14 },
+  { id: 'ribbon-smudge-1', width: 24, opacity: 0.2 },
+]
+
 const DEFAULT_SPACING_MILES = 10
 const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 
@@ -110,7 +119,20 @@ function addLayers(map) {
   map.addSource('ribbon', { type: 'geojson', data: EMPTY, lineMetrics: true })
   // Soft halo under the route lines. Only the selected route gets the forecast
   // ribbon; the other routes stay plain dashed lines.
-  // Soft puffs along the selected route, like weather clouds. Blurred circles
+  SMUDGE_LAYERS.forEach(({ id, width, opacity }) =>
+    map.addLayer({
+      id,
+      type: 'line',
+      source: 'ribbon',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-width': ['interpolate', ['linear'], ['zoom'], 4, width * 0.45, 9, width],
+        'line-opacity': opacity,
+        'line-gradient': EMPTY_GRADIENT,
+      },
+    }),
+  )
+  // Option 2, "clouds": soft puffs along the selected route. Blurred circles
   // are used because blurred gradient lines drew jagged hairs.
   map.addSource('clouds', { type: 'geojson', data: EMPTY })
   map.addLayer({
@@ -204,12 +226,29 @@ function addLayers(map) {
   })
 }
 
-export default function MapView({ result, selectedId, heatmap, forecastHour, showCheckpoints, pins }) {
+export default function MapView({
+  result,
+  selectedId,
+  heatmap,
+  forecastHour,
+  showCheckpoints,
+  pins,
+  forecastStyle,
+}) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const readyRef = useRef(false)
-  const latest = useRef({ result, selectedId, heatmap, forecastHour, showCheckpoints, pins })
+  const latest = useRef({ result, selectedId, heatmap, forecastHour, showCheckpoints, pins, forecastStyle })
   const popupRef = useRef(null)
+
+  // Show only the chosen forecast look
+  const applyForecastStyle = () => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    const clouds = latest.current.forecastStyle === 'clouds'
+    SMUDGE_LAYERS.forEach(({ id }) => map.setLayoutProperty(id, 'visibility', clouds ? 'none' : 'visible'))
+    map.setLayoutProperty('clouds', 'visibility', clouds ? 'visible' : 'none')
+  }
 
   const syncEndpoints = () => {
     const map = mapRef.current
@@ -249,6 +288,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     const { progress, points } = ribbon.current
     const gradient = ribbonGradient(progress, points, latest.current.forecastHour)
     map.setPaintProperty('ribbon', 'line-gradient', gradient)
+    SMUDGE_LAYERS.forEach(({ id }) => map.setPaintProperty(id, 'line-gradient', gradient))
     const hour = latest.current.forecastHour
     map.setPaintProperty('clouds', 'circle-color', cloudColor(hour))
     map.setPaintProperty('clouds', 'circle-opacity', cloudOpacity(hour))
@@ -305,6 +345,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
       map.on('mouseleave', 'checkpoints', () => (map.getCanvas().style.cursor = ''))
       readyRef.current = true
       sync(true)
+      applyForecastStyle()
       syncRibbon()
       map.setLayoutProperty('checkpoints', 'visibility', latest.current.showCheckpoints ? 'visible' : 'none')
     })
@@ -317,13 +358,14 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
 
   // Keep `latest` current before the effects below read it
   useEffect(() => {
-    latest.current = { result, selectedId, heatmap, forecastHour, showCheckpoints, pins }
+    latest.current = { result, selectedId, heatmap, forecastHour, showCheckpoints, pins, forecastStyle }
   })
 
   // New results: redraw and fit the view
   useEffect(() => sync(true), [result])
   // New forecast data, or another route chosen
   useEffect(() => syncRibbon(), [heatmap, selectedId, result])
+  useEffect(() => applyForecastStyle(), [forecastStyle])
   // Checkpoints are off until the toggle is switched on
   useEffect(() => {
     const map = mapRef.current

@@ -17,6 +17,7 @@ function App() {
   const [heatmapError, setHeatmapError] = useState(null)
   const [showCheckpoints, setShowCheckpoints] = useState(false)
   const [simulate, setSimulate] = useState(false)
+  const [forecastStyle, setForecastStyle] = useState('smudge')
   // Places picked in the form, shown on the map before any search
   const [pins, setPins] = useState({ origin: null, destination: null })
   const latestRequest = useRef(0)
@@ -85,6 +86,7 @@ function App() {
         forecastHour={forecastHour}
         showCheckpoints={showCheckpoints}
         pins={pins}
+        forecastStyle={forecastStyle}
       />
       <Sidebar
         loading={loading}
@@ -107,6 +109,8 @@ function App() {
           onCheckpoints={setShowCheckpoints}
           simulate={simulate}
           onSimulate={handleSimulate}
+          forecastStyle={forecastStyle}
+          onForecastStyle={setForecastStyle}
         />
       </div>
       <div className="absolute bottom-6 left-[calc(396px+(100%-396px)/2)] z-10 -translate-x-1/2">
