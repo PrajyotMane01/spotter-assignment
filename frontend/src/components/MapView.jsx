@@ -11,21 +11,27 @@ const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
 const EMPTY = { type: 'FeatureCollection', features: [] }
 // Leave room for the sidebar when fitting routes
-// Heatmap kernel radius in meters: about twice the 10 mile sample spacing, so the points blend into a band
-const HEAT_RADIUS_M = 30_000
+// Heatmap kernel radius is about twice the sample spacing, so neighbouring points
+// blend into a band. It is converted to pixels at each zoom so the band keeps its
+// real-world width.
+const MILES_TO_M = 1609.344
+const HEAT_RADIUS_PER_SPACING = 1.9
 const HEAT_RADIUS_MAX_PX = 220
 const HEAT_ZOOMS = [3, 5, 7, 9, 11, 13]
 
-// Convert the radius to pixels at each zoom so the band keeps its real-world width
-const heatRadius = [
-  'interpolate',
-  ['linear'],
-  ['zoom'],
-  ...HEAT_ZOOMS.flatMap((zoom) => [
-    zoom,
-    Math.min(HEAT_RADIUS_M / ((78271.5 * Math.cos((40 * Math.PI) / 180)) / 2 ** zoom), HEAT_RADIUS_MAX_PX),
-  ]),
-]
+function heatRadius(spacingMiles) {
+  const radiusM = spacingMiles * MILES_TO_M * HEAT_RADIUS_PER_SPACING
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    ...HEAT_ZOOMS.flatMap((zoom) => [
+      zoom,
+      Math.min(radiusM / ((78271.5 * Math.cos((40 * Math.PI) / 180)) / 2 ** zoom), HEAT_RADIUS_MAX_PX),
+    ]),
+  ]
+}
+const DEFAULT_SPACING_MILES = 10
 
 // Same colors as the risk levels. Weight is score / 4, so each risk band covers a
 // quarter of the 0-1 range: Low 0-0.25, Moderate 0.25-0.5, High 0.5-0.75, Severe
@@ -46,6 +52,19 @@ const heatColor = [
   1, 'rgba(192, 38, 211, 0.95)',
 ]
 
+// Routes that are not selected: the same band in neutral grey
+const heatGrey = [
+  'interpolate',
+  ['linear'],
+  ['heatmap-density'],
+  0, 'rgba(150, 160, 158, 0)',
+  0.1, 'rgba(150, 160, 158, 0.18)',
+  0.5, 'rgba(150, 160, 158, 0.3)',
+  1, 'rgba(150, 160, 158, 0.36)',
+]
+
+const routeFilter = (selectedId, selected) => [selected ? '==' : '!=', ['get', 'route'], selectedId ?? -1]
+
 function heatWeight(hour, maxScore) {
   return ['/', ['coalesce', ['get', `h${hour}`], 0], maxScore]
 }
@@ -55,7 +74,10 @@ function heatCollection(heatmap) {
     type: 'FeatureCollection',
     features: (heatmap?.points ?? []).map((point) => ({
       type: 'Feature',
-      properties: Object.fromEntries(point.scores.map((score, hour) => [`h${hour}`, score])),
+      properties: {
+        route: point.route,
+        ...Object.fromEntries(point.scores.map((score, hour) => [`h${hour}`, score])),
+      },
       geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
     })),
   }
@@ -145,18 +167,28 @@ function addLayers(map) {
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
   map.addSource('endpoints', { type: 'geojson', data: EMPTY })
   map.addSource('weather', { type: 'geojson', data: EMPTY })
-  // Under the routes, so the route lines stay readable
+  // Under the routes, so the route lines stay readable. Unselected routes get a
+  // grey band; the selected route gets the colored forecast.
+  const heatPaint = (color, weight) => ({
+    'heatmap-weight': weight,
+    'heatmap-radius': heatRadius(DEFAULT_SPACING_MILES),
+    'heatmap-intensity': 1.25,
+    'heatmap-color': color,
+    'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 13, 0.4],
+  })
+  map.addLayer({
+    id: 'weather-heat-other',
+    type: 'heatmap',
+    source: 'weather',
+    filter: routeFilter(null, false),
+    paint: heatPaint(heatGrey, 0.6),
+  })
   map.addLayer({
     id: 'weather-heat',
     type: 'heatmap',
     source: 'weather',
-    paint: {
-      'heatmap-weight': heatWeight(0, 4),
-      'heatmap-radius': heatRadius,
-      'heatmap-intensity': 1.25,
-      'heatmap-color': heatColor,
-      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 13, 0.4],
-    },
+    filter: routeFilter(null, true),
+    paint: heatPaint(heatColor, heatWeight(0, 4)),
   })
   map.addLayer({
     id: 'routes-alt',
@@ -178,6 +210,7 @@ function addLayers(map) {
     id: 'checkpoints',
     type: 'circle',
     source: 'checkpoints',
+    layout: { visibility: 'none' },
     paint: {
       'circle-radius': 6,
       'circle-color': RISK_COLOR_EXPRESSION,
@@ -229,11 +262,12 @@ function addLayers(map) {
   })
 }
 
-export default function MapView({ result, selectedId, heatmap, forecastHour }) {
+export default function MapView({ result, selectedId, heatmap, forecastHour, showCheckpoints }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const readyRef = useRef(false)
-  const latest = useRef({ result, selectedId, heatmap, forecastHour })
+  const latest = useRef({ result, selectedId, heatmap, forecastHour, showCheckpoints })
+  const popupRef = useRef(null)
 
   // Push the current routes into the map. Reads from `latest` so it is safe
   // to call from the map's load event as well as from effects.
@@ -245,6 +279,8 @@ export default function MapView({ result, selectedId, heatmap, forecastHour }) {
     map.getSource('routes').setData(routeCollection(routes, selectedId))
     map.getSource('checkpoints').setData(checkpointCollection(routes.find((r) => r.id === selectedId)))
     map.getSource('endpoints').setData(endpointCollection(result))
+    map.setFilter('weather-heat', routeFilter(selectedId, true))
+    map.setFilter('weather-heat-other', routeFilter(selectedId, false))
 
     if (!fit) return
     if (!result) return
@@ -272,7 +308,8 @@ export default function MapView({ result, selectedId, heatmap, forecastHour }) {
       addLayers(map)
       map.on('click', 'checkpoints', (e) => {
         const feature = e.features[0]
-        new mapboxgl.Popup({ offset: 12, closeButton: false, maxWidth: '260px' })
+        popupRef.current?.remove()
+        popupRef.current = new mapboxgl.Popup({ offset: 12, closeButton: false, maxWidth: '260px' })
           .setLngLat(feature.geometry.coordinates)
           .setDOMContent(popupContent(feature.properties))
           .addTo(map)
@@ -282,6 +319,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour }) {
       readyRef.current = true
       sync(true)
       map.getSource('weather').setData(heatCollection(latest.current.heatmap))
+      map.setLayoutProperty('checkpoints', 'visibility', latest.current.showCheckpoints ? 'visible' : 'none')
     })
     return () => {
       readyRef.current = false
@@ -292,7 +330,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour }) {
 
   // Keep `latest` current before the effects below read it
   useEffect(() => {
-    latest.current = { result, selectedId, heatmap, forecastHour }
+    latest.current = { result, selectedId, heatmap, forecastHour, showCheckpoints }
   })
 
   // New results: redraw and fit the view
@@ -302,7 +340,17 @@ export default function MapView({ result, selectedId, heatmap, forecastHour }) {
     const map = mapRef.current
     if (!map || !readyRef.current) return
     map.getSource('weather').setData(heatCollection(heatmap))
+    const radius = heatRadius(heatmap?.spacing_miles ?? DEFAULT_SPACING_MILES)
+    map.setPaintProperty('weather-heat', 'heatmap-radius', radius)
+    map.setPaintProperty('weather-heat-other', 'heatmap-radius', radius)
   }, [heatmap])
+  // Checkpoints are off until the toggle is switched on
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    map.setLayoutProperty('checkpoints', 'visibility', showCheckpoints ? 'visible' : 'none')
+    if (!showCheckpoints) popupRef.current?.remove()
+  }, [showCheckpoints])
   // Slider moved: only the weight expression changes, so this stays cheap
   const maxScore = heatmap?.max_score ?? 4
   useEffect(() => {

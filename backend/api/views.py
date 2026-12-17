@@ -31,11 +31,10 @@ def get_weather():
     return OpenMeteo()
 
 
-# Heatmap: sample the corridor this often, forecast this many hours ahead
-CORRIDOR_SPACING_MILES = 10
-CORRIDOR_DEDUPE_DEGREES = 0.05  # routes closer than about 3 miles share a point
+# Heatmap: sample each route this often, forecast this many hours ahead
+CORRIDOR_MAX_POINTS_PER_ROUTE = 120
 HEATMAP_HOURS = 48
-MAX_HEATMAP_POINTS = 500
+MAX_HEATMAP_POINTS = 1500
 
 
 class BadRequest(Exception):
@@ -70,16 +69,19 @@ def _parse_trip(body):
     return origin, destination, departure, load_lb, interval
 
 
-def _corridor(paths):
-    """Points along every route, 10 miles apart, thinned where routes overlap."""
-    seen, points = set(), []
-    for coords in paths:
-        for c in sample_checkpoints(coords, 0, CORRIDOR_SPACING_MILES):
-            cell = (round(c.lng / CORRIDOR_DEDUPE_DEGREES), round(c.lat / CORRIDOR_DEDUPE_DEGREES))
-            if cell not in seen:
-                seen.add(cell)
-                points.append([round(c.lng, 5), round(c.lat, 5)])
-    return points
+def _corridor_spacing(longest_route_miles):
+    """Smallest allowed spacing that keeps a route to a sensible number of points."""
+    for spacing in ALLOWED_INTERVALS_MILES:
+        if longest_route_miles / spacing <= CORRIDOR_MAX_POINTS_PER_ROUTE:
+            return spacing
+    return ALLOWED_INTERVALS_MILES[-1]
+
+
+def _corridor(coords, spacing):
+    """Points along one route for the weather heatmap."""
+    return [
+        [round(c.lng, 5), round(c.lat, 5)] for c in sample_checkpoints(coords, 0, spacing)
+    ]
 
 
 @csrf_exempt
@@ -118,6 +120,7 @@ def routes(request):
     except WeatherError as e:
         return JsonResponse({"error": str(e)}, status=502)
 
+    spacing = _corridor_spacing(max(r.distance_miles for r in found))
     built, summaries = [], []
     for i, (route, checkpoints) in enumerate(zip(found, sampled)):
         cumulative = cumulative_miles(route.coords)
@@ -161,6 +164,7 @@ def routes(request):
                 "arrival": (departure + timedelta(seconds=route.duration_s)).isoformat(),
                 "segments": risk_segments,
                 "checkpoints": points,
+                "corridor": _corridor(route.coords, spacing),
                 "risk": {
                     "avg": round(summary.avg_risk, 2),
                     "no_travel_miles": round(summary.no_travel_miles, 1),
@@ -170,8 +174,6 @@ def routes(request):
                 },
             }
         )
-
-    corridor = _corridor([r.coords for r in found])
 
     order = rank_routes(summaries)
     reason = explain(summaries[order[0]], summaries[order[1]] if len(order) > 1 else None)
@@ -186,7 +188,7 @@ def routes(request):
             "destination": {"label": d_label, "lng": d_lng, "lat": d_lat},
             "departure": departure.isoformat(),
             "interval_miles": interval,
-            "corridor": corridor,
+            "corridor_spacing_miles": spacing,
             "recommended_id": result[0]["id"],
             "recommendation_reason": reason,
             "routes": result,

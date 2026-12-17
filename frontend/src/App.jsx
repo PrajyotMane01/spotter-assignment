@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { fetchHeatmap, fetchRoutes } from './api'
+import CheckpointToggle from './components/CheckpointToggle'
 import ForecastSlider from './components/ForecastSlider'
 import MapView from './components/MapView'
 import RiskLegend from './components/RiskLegend'
@@ -13,6 +14,7 @@ function App() {
   const [forecastHour, setForecastHour] = useState(0)
   const [heatmap, setHeatmap] = useState(null)
   const [heatmapStatus, setHeatmapStatus] = useState('idle')
+  const [showCheckpoints, setShowCheckpoints] = useState(false)
   const latestRequest = useRef(0)
 
   // The heatmap loads after the routes, so the routes appear without waiting for it
@@ -21,12 +23,16 @@ function App() {
     setHeatmapStatus('loading')
     setForecastHour(0)
     try {
+      // One request for every route's corridor; remember which route each point is on
+      const owners = data.routes.flatMap((route) => route.corridor.map(() => route.id))
       const forecast = await fetchHeatmap({
-        points: data.corridor,
+        points: data.routes.flatMap((route) => route.corridor),
         departure: data.departure,
         loadLb,
       })
       if (requestId !== latestRequest.current) return
+      forecast.points.forEach((point, i) => (point.route = owners[i]))
+      forecast.spacing_miles = data.corridor_spacing_miles
       setHeatmap(forecast)
       setHeatmapStatus('ready')
     } catch {
@@ -59,6 +65,7 @@ function App() {
         selectedId={selectedId}
         heatmap={heatmap}
         forecastHour={forecastHour}
+        showCheckpoints={showCheckpoints}
       />
       <Sidebar
         loading={loading}
@@ -68,8 +75,9 @@ function App() {
         onSelect={setSelectedId}
         onSubmit={handleSubmit}
       />
-      <div className="absolute top-4 right-4 z-10">
+      <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-2">
         <RiskLegend />
+        <CheckpointToggle checked={showCheckpoints} onChange={setShowCheckpoints} />
       </div>
       <div className="absolute bottom-6 left-[calc(396px+(100%-396px)/2)] z-10 -translate-x-1/2">
         <ForecastSlider

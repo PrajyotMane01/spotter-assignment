@@ -147,17 +147,24 @@ class RoutesViewTests(TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertIn("nowhere", response.json()["error"])
 
-    def test_routes_response_includes_deduplicated_corridor(self):
+    def test_each_route_has_its_own_corridor(self):
         data = self.post(self.valid()).json()
-        corridor = data["corridor"]
-        # two parallel routes about 35 miles apart, 52 miles long, 10 mile spacing
-        self.assertGreater(len(corridor), 6)
-        self.assertEqual(len({tuple(p) for p in corridor}), len(corridor))
+        self.assertEqual(data["corridor_spacing_miles"], 10)
+        for route in data["routes"]:
+            # 52 miles at 10 mile spacing: marks at 0, 10, 20, 30, 40, 50 and the end
+            self.assertEqual(len(route["corridor"]), 7)
+        lats = {round(r["corridor"][0][1], 1) for r in data["routes"]}
+        self.assertEqual(lats, {41.5, 42.0})  # separate routes, not merged
 
-    def test_overlapping_routes_are_thinned(self):
-        self.router._routes = [Route(CALM_LINE, 52.0, 3600), Route(CALM_LINE, 52.0, 3700)]
-        corridor = self.post(self.valid()).json()["corridor"]
-        self.assertEqual(len(corridor), 7)  # one route's worth, not two
+    def test_corridor_spacing_grows_for_long_routes(self):
+        from api.views import _corridor_spacing
+
+        self.assertEqual(_corridor_spacing(300), 10)
+        self.assertEqual(_corridor_spacing(1200), 10)
+        self.assertEqual(_corridor_spacing(1300), 25)
+        self.assertEqual(_corridor_spacing(3000), 25)
+        self.assertEqual(_corridor_spacing(3100), 50)
+        self.assertEqual(_corridor_spacing(99_999), 50)
 
     def test_weather_failure_is_502_with_message(self):
         self.use(get_weather=BrokenWeather())
@@ -225,7 +232,7 @@ class HeatmapViewTests(TestCase):
             self.valid(points=[[1, 2, 3]]),
             self.valid(points=[["a", "b"]]),
             self.valid(points=[[500, 0]]),
-            self.valid(points=[[-88.0, 41.5]] * 501),
+            self.valid(points=[[-88.0, 41.5]] * 1501),
             self.valid(departure="soon"),
             self.valid(load_lb=-1),
         ]
