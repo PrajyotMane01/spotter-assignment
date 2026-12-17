@@ -1,0 +1,17 @@
+const API_URL = import.meta.env.VITE_API_URL
+
+export async function fetchRoutes({ origin, destination, departure, loadLb }) {
+  const response = await fetch(`${API_URL}/api/routes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      origin,
+      destination,
+      departure: new Date(departure).toISOString(),
+      load_lb: loadLb,
+    }),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
+  return data
+}

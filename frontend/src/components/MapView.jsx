@@ -7,9 +7,94 @@ const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 // Between Lemont and Channahon, IL
 const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
+const EMPTY = { type: 'FeatureCollection', features: [] }
+// Leave room for the sidebar when fitting routes
+const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 
-export default function MapView() {
+function routeCollection(routes, selectedId) {
+  return {
+    type: 'FeatureCollection',
+    features: routes.map((route) => ({
+      type: 'Feature',
+      properties: { id: route.id, selected: route.id === selectedId },
+      geometry: { type: 'LineString', coordinates: route.geometry },
+    })),
+  }
+}
+
+function checkpointCollection(route) {
+  return {
+    type: 'FeatureCollection',
+    features: (route?.checkpoints ?? []).map((c) => ({
+      type: 'Feature',
+      properties: { mile: c.mile },
+      geometry: { type: 'Point', coordinates: [c.lng, c.lat] },
+    })),
+  }
+}
+
+function addLayers(map) {
+  map.addSource('routes', { type: 'geojson', data: EMPTY })
+  map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
+  map.addLayer({
+    id: 'routes-alt',
+    type: 'line',
+    source: 'routes',
+    filter: ['!', ['get', 'selected']],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#8b9795', 'line-width': 3, 'line-dasharray': [2, 2], 'line-opacity': 0.8 },
+  })
+  map.addLayer({
+    id: 'routes-selected',
+    type: 'line',
+    source: 'routes',
+    filter: ['get', 'selected'],
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': 5 },
+  })
+  map.addLayer({
+    id: 'checkpoints',
+    type: 'circle',
+    source: 'checkpoints',
+    paint: {
+      'circle-radius': 5,
+      'circle-color': '#ffffff',
+      'circle-stroke-color': '#0b0f0e',
+      'circle-stroke-width': 2,
+    },
+  })
+}
+
+export default function MapView({ result, selectedId }) {
   const containerRef = useRef(null)
+  const mapRef = useRef(null)
+  const readyRef = useRef(false)
+  const markersRef = useRef([])
+  const latest = useRef({ result, selectedId })
+
+  // Push the current routes into the map. Reads from `latest` so it is safe
+  // to call from the map's load event as well as from effects.
+  const sync = (fit) => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    const { result, selectedId } = latest.current
+    const routes = result?.routes ?? []
+    map.getSource('routes').setData(routeCollection(routes, selectedId))
+    map.getSource('checkpoints').setData(checkpointCollection(routes.find((r) => r.id === selectedId)))
+
+    if (!fit) return
+    markersRef.current.forEach((marker) => marker.remove())
+    markersRef.current = []
+    if (!result) return
+    for (const place of [result.origin, result.destination]) {
+      markersRef.current.push(
+        new mapboxgl.Marker({ color: '#ffffff' }).setLngLat([place.lng, place.lat]).addTo(map),
+      )
+    }
+    const bounds = new mapboxgl.LngLatBounds()
+    routes.forEach((route) => route.geometry.forEach((point) => bounds.extend(point)))
+    map.fitBounds(bounds, { padding: FIT_PADDING, duration: 800 })
+  }
 
   useEffect(() => {
     if (!TOKEN) return
@@ -21,10 +106,31 @@ export default function MapView() {
       zoom: INITIAL_ZOOM,
       attributionControl: false,
     })
+    mapRef.current = map
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), 'bottom-right')
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left')
-    return () => map.remove()
+    map.on('load', () => {
+      addLayers(map)
+      readyRef.current = true
+      sync(true)
+    })
+    return () => {
+      readyRef.current = false
+      markersRef.current = []
+      mapRef.current = null
+      map.remove()
+    }
   }, [])
+
+  // Keep `latest` current before the effects below read it
+  useEffect(() => {
+    latest.current = { result, selectedId }
+  })
+
+  // New results: redraw and fit the view
+  useEffect(() => sync(true), [result])
+  // Selecting another route: redraw only
+  useEffect(() => sync(false), [selectedId])
 
   if (!TOKEN) {
     return (

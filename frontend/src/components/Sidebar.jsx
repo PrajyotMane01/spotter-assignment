@@ -1,7 +1,8 @@
 import BackendStatus from './BackendStatus'
+import RouteCard from './RouteCard'
 import TripForm from './TripForm'
 
-export default function Sidebar({ trip, onSubmit }) {
+export default function Sidebar({ loading, error, result, selectedId, onSelect, onSubmit }) {
   return (
     <aside className="glass absolute top-4 bottom-4 left-4 z-10 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-5 overflow-y-auto rounded-3xl p-5">
       <header>
@@ -12,17 +13,41 @@ export default function Sidebar({ trip, onSubmit }) {
         <h1 className="mt-1 text-2xl font-light tracking-tight">Weather-Aware Routing</h1>
       </header>
 
-      <TripForm onSubmit={onSubmit} />
+      <TripForm loading={loading} onSubmit={onSubmit} />
 
       <section className="flex-1">
         <h2 className="mb-2 text-xs font-light uppercase tracking-wider text-white/40">
           Route options
         </h2>
-        <div className="rounded-2xl border border-dashed border-white/10 p-4 text-sm font-light text-white/50">
-          {trip
-            ? `Trip captured: ${trip.origin} to ${trip.destination}, ${trip.loadLb.toLocaleString()} lb. Routing is not connected yet.`
-            : 'Enter a trip to compare three routes by weather risk and travel time.'}
-        </div>
+        {error && (
+          <p role="alert" className="rounded-2xl border border-risk-severe/40 bg-risk-severe/10 p-4 text-sm font-light text-white/80">
+            {error}
+          </p>
+        )}
+        {!error && !result && (
+          <div className="rounded-2xl border border-dashed border-white/10 p-4 text-sm font-light text-white/50">
+            {loading
+              ? 'Finding truck routes...'
+              : 'Enter a trip to compare three routes by weather risk and travel time.'}
+          </div>
+        )}
+        {!error && result && (
+          <div className={`space-y-3 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+            <p className="text-sm font-light text-white/60">
+              {result.origin.label.split(',').slice(0, 2).join(',')} to{' '}
+              {result.destination.label.split(',').slice(0, 2).join(',')}
+            </p>
+            {result.routes.map((route, i) => (
+              <RouteCard
+                key={route.id}
+                route={route}
+                index={i}
+                selected={route.id === selectedId}
+                onSelect={onSelect}
+              />
+            ))}
+          </div>
+        )}
       </section>
     </aside>
   )

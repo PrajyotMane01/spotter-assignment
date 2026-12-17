@@ -14,7 +14,7 @@ function Field({ label, children }) {
   )
 }
 
-export default function TripForm({ onSubmit }) {
+export default function TripForm({ loading, onSubmit }) {
   const [trip, setTrip] = useState({
     origin: '',
     destination: '',
@@ -74,9 +74,10 @@ export default function TripForm({ onSubmit }) {
       </div>
       <button
         type="submit"
-        className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-black transition hover:brightness-110 active:scale-[0.99]"
+        disabled={loading}
+        className="w-full rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-black transition hover:brightness-110 active:scale-[0.99] disabled:opacity-50"
       >
-        Find safest route
+        {loading ? 'Finding routes...' : 'Find safest route'}
       </button>
     </form>
   )

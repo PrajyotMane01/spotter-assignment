@@ -133,3 +133,10 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 CORS_ALLOWED_ORIGINS = os.environ.get(
     "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
 ).split(",")
+
+# HERE (geocoding and truck routing)
+HERE_API_KEY = os.environ.get("HERE_API_KEY", "")
+
+# Assumed empty tractor-trailer weight, added to the entered load so routing
+# can avoid weight-restricted roads. Weather risk uses the entered load only.
+TRUCK_TARE_LB = 35_000
