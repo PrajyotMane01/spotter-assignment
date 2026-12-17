@@ -140,3 +140,12 @@ HERE_API_KEY = os.environ.get("HERE_API_KEY", "")
 # Assumed empty tractor-trailer weight, added to the entered load so routing
 # can avoid weight-restricted roads. Weather risk uses the entered load only.
 TRUCK_TARE_LB = 35_000
+
+# Forecast cache (in memory, per process). A long trip needs about 1,200 entries
+# (places x days), and Django's default limit is 300, so raise it.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "OPTIONS": {"MAX_ENTRIES": 10_000},
+    }
+}

@@ -5,7 +5,7 @@ import urllib.error
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import timedelta, timezone
+from datetime import date, timedelta, timezone
 
 from .routing.here import _http_get_json
 
@@ -14,6 +14,8 @@ HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall"
 CHUNK = 100  # locations per request, keeps the URL short
 MAX_WORKERS = 4
 GRID = 2  # decimal places: points closer than about 1 km share a forecast
+CACHE_SECONDS = 30 * 60  # forecasts are refreshed about hourly
+VARIABLES = ["time", *HOURLY.split(",")]
 
 
 class WeatherError(Exception):
@@ -34,9 +36,22 @@ def _hour_key(when):
     return when.strftime("%Y-%m-%dT%H:00")
 
 
+def _days(start_date, end_date):
+    """Every date from start to end inclusive, as YYYY-MM-DD strings."""
+    first, last = date.fromisoformat(start_date), date.fromisoformat(end_date)
+    return [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
+
+
 class OpenMeteo:
-    def __init__(self, fetch=_http_get_json):
+    """`cache` is optional and needs get_many/set_many, like Django's cache.
+
+    Forecasts are cached per place and day, so repeating a trip, or planning a
+    nearby one, does not spend the free API quota again.
+    """
+
+    def __init__(self, fetch=_http_get_json, cache=None):
         self._fetch = fetch
+        self._cache = cache
 
     def forecast(self, requests):
         """Weather for each (lng, lat, datetime) in `requests`, in order.
@@ -80,7 +95,45 @@ class OpenMeteo:
         ]
 
     def _collect(self, places, start_date, end_date):
-        """Hourly data per place, fetched in parallel batches."""
+        """Hourly data per place for the date range, from cache where possible."""
+        days = _days(start_date, end_date)
+        cache_key = {(p, d): f"wx:{p[0]:.{GRID}f}:{p[1]:.{GRID}f}:{d}" for p in places for d in days}
+        cached = self._cache.get_many(list(cache_key.values())) if self._cache else {}
+
+        missing = sorted({p for (p, d), key in cache_key.items() if key not in cached})
+        fresh = self._fetch_places(missing, start_date, end_date) if missing else {}
+
+        to_cache = {}
+        for place, hourly in fresh.items():
+            for day in days:
+                rows = [i for i, t in enumerate(hourly["time"]) if t.startswith(day)]
+                if len(rows) == 24:  # only keep complete days
+                    to_cache[cache_key[(place, day)]] = {
+                        name: [hourly[name][i] for i in rows] for name in VARIABLES
+                    }
+        if self._cache and to_cache:
+            self._cache.set_many(to_cache, CACHE_SECONDS)
+
+        by_place = {}
+        for place in places:
+            merged = {name: [] for name in VARIABLES}
+            for day in days:
+                key = cache_key[(place, day)]
+                if key in cached:
+                    day_data = cached[key]
+                elif key in to_cache:
+                    day_data = to_cache[key]
+                else:  # incomplete day from the API: use what we got
+                    hourly = fresh[place]
+                    rows = [i for i, t in enumerate(hourly["time"]) if t.startswith(day)]
+                    day_data = {name: [hourly[name][i] for i in rows] for name in VARIABLES}
+                for name in VARIABLES:
+                    merged[name] += day_data[name]
+            by_place[place] = merged
+        return by_place
+
+    def _fetch_places(self, places, start_date, end_date):
+        """Fetch places from the API in parallel batches."""
         chunks = [places[i : i + CHUNK] for i in range(0, len(places), CHUNK)]
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             fetched = pool.map(lambda c: self._hourly(c, start_date, end_date), chunks)
@@ -117,8 +170,15 @@ class OpenMeteo:
         try:
             reason = json.load(error)["reason"]
         except Exception:
-            return f"Weather forecast failed (HTTP {error.code})"
-        return f"Weather forecast unavailable: {reason}"
+            reason = ""
+        if error.code == 429 or "limit exceeded" in reason.lower():
+            return (
+                "The weather service is busy (its free request limit was reached). "
+                "Please try again in a few minutes."
+            )
+        if reason:
+            return f"Weather forecast unavailable: {reason}"
+        return f"Weather forecast failed (HTTP {error.code})"
 
     @staticmethod
     def _at(hourly, hour):

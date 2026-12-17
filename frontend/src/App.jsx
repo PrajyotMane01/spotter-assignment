@@ -14,6 +14,7 @@ function App() {
   const [forecastHour, setForecastHour] = useState(0)
   const [heatmap, setHeatmap] = useState(null)
   const [heatmapStatus, setHeatmapStatus] = useState('idle')
+  const [heatmapError, setHeatmapError] = useState(null)
   const [showCheckpoints, setShowCheckpoints] = useState(false)
   const latestRequest = useRef(0)
 
@@ -21,6 +22,7 @@ function App() {
   const loadHeatmap = async (data, loadLb, requestId) => {
     setHeatmap(null)
     setHeatmapStatus('loading')
+    setHeatmapError(null)
     setForecastHour(0)
     try {
       // One request for every route's corridor; remember which route each point is on
@@ -35,8 +37,10 @@ function App() {
       forecast.spacing_miles = data.corridor_spacing_miles
       setHeatmap(forecast)
       setHeatmapStatus('ready')
-    } catch {
-      if (requestId === latestRequest.current) setHeatmapStatus('error')
+    } catch (e) {
+      if (requestId !== latestRequest.current) return
+      setHeatmapStatus('error')
+      setHeatmapError(e instanceof TypeError ? 'Cannot reach the server.' : e.message)
     }
   }
 
@@ -85,6 +89,7 @@ function App() {
           onChange={setForecastHour}
           start={heatmap?.start}
           status={heatmapStatus}
+          error={heatmapError}
         />
       </div>
     </div>

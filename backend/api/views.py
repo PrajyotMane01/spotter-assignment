@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from django.conf import settings
+from django.core.cache import cache
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -28,7 +29,7 @@ def get_router():
 
 
 def get_weather():
-    return OpenMeteo()
+    return OpenMeteo(cache=cache)
 
 
 # Heatmap: sample each route this often, forecast this many hours ahead

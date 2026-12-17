@@ -199,3 +199,104 @@ class SeriesEtaTests(SimpleTestCase):
         OpenMeteo(fetch).series([(-88, 41.5, 20 * 3600)], NOON, 48)
         q = parse_qs(urlparse(seen[0]).query)
         self.assertEqual((q["start_date"][0], q["end_date"][0]), ("2026-12-19", "2026-12-21"))
+
+
+class FakeCache:
+    def __init__(self):
+        self.data = {}
+        self.timeouts = []
+
+    def get_many(self, keys):
+        return {k: self.data[k] for k in keys if k in self.data}
+
+    def set_many(self, mapping, timeout):
+        self.data.update(mapping)
+        self.timeouts.append(timeout)
+
+
+class CachingTests(SimpleTestCase):
+    def setUp(self):
+        self.cache = FakeCache()
+        self.calls = []
+
+    def fetch(self, url):
+        self.calls.append(parse_qs(urlparse(url).query)["latitude"][0])
+        n = len(self.calls[-1].split(","))
+        return [hourly(wind_speed_10m={12: 9.0})] * n if n > 1 else hourly(wind_speed_10m={12: 9.0})
+
+    def meteo(self):
+        return OpenMeteo(self.fetch, cache=self.cache)
+
+    def test_repeating_a_request_does_not_hit_the_api_again(self):
+        first = self.meteo().forecast([(-88.0, 41.5, NOON)])
+        second = self.meteo().forecast([(-88.0, 41.5, NOON)])
+        self.assertEqual(first, second)
+        self.assertEqual(first[0].wind_mph, 9.0)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_only_new_places_are_fetched(self):
+        self.meteo().forecast([(-88.0, 41.5, NOON)])
+        self.meteo().forecast([(-88.0, 41.5, NOON), (-87.0, 41.6, NOON)])
+        self.assertEqual(self.calls, ["41.5", "41.6"])
+
+    def test_cache_is_shared_between_forecast_and_series(self):
+        self.meteo().forecast([(-88.0, 41.5, NOON)])
+        self.meteo().series([(-88.0, 41.5, 0)], NOON.replace(hour=0), 12)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_a_different_day_is_fetched(self):
+        self.meteo().forecast([(-88.0, 41.5, NOON)])
+        tomorrow = hourly("2026-12-19")
+        self.fetch = lambda url: tomorrow
+        self.meteo().forecast([(-88.0, 41.5, NOON + timedelta(days=1))])
+        self.assertEqual(len(self.cache.data), 2)
+
+    def test_entries_expire(self):
+        self.meteo().forecast([(-88.0, 41.5, NOON)])
+        self.assertEqual(self.cache.timeouts, [30 * 60])
+
+    def test_incomplete_days_are_not_cached(self):
+        short = hourly()
+        for name in short["hourly"]:
+            short["hourly"][name] = short["hourly"][name][:13]  # only through 12:00
+
+        def fetch(url):
+            self.calls.append(url)
+            return short
+
+        OpenMeteo(fetch, cache=self.cache).forecast([(-88.0, 41.5, NOON)])
+        OpenMeteo(fetch, cache=self.cache).forecast([(-88.0, 41.5, NOON)])
+        self.assertEqual(self.cache.data, {})
+        self.assertEqual(len(self.calls), 2)
+
+
+class RateLimitMessageTests(SimpleTestCase):
+    def raise_http(self, code, body):
+        def fetch(url):
+            raise urllib.error.HTTPError(url, code, "x", {}, BytesIO(body))
+
+        return fetch
+
+    def message(self, fetch):
+        with self.assertRaises(WeatherError) as ctx:
+            OpenMeteo(fetch).forecast([(-88, 41.5, NOON)])
+        return str(ctx.exception)
+
+    def test_limit_message_is_friendly(self):
+        body = b'{"error":true,"reason":"Hourly API request limit exceeded. Please try again in the next hour."}'
+        for code in (429, 400):
+            with self.subTest(code=code):
+                message = self.message(self.raise_http(code, body))
+                self.assertIn("busy", message)
+                self.assertIn("try again in a few minutes", message)
+
+    def test_429_without_a_body_is_still_friendly(self):
+        self.assertIn("busy", self.message(self.raise_http(429, b"")))
+
+
+class CacheSettingsTests(SimpleTestCase):
+    def test_cache_can_hold_a_long_trip(self):
+        # ~300 corridor places x 4 days; Django's default of 300 entries drops most of them
+        from django.conf import settings
+
+        self.assertGreaterEqual(settings.CACHES["default"]["OPTIONS"]["MAX_ENTRIES"], 3000)

@@ -5,12 +5,12 @@ function clock(startIso, hour) {
   return when.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
-export default function ForecastSlider({ hour, onChange, start, status }) {
+export default function ForecastSlider({ hour, onChange, start, status, error }) {
   const ready = status === 'ready'
   const hint = {
     idle: 'Plan a trip to see the weather you would meet along the route.',
     loading: 'Loading the 48 hour forecast...',
-    error: 'The forecast heatmap could not be loaded.',
+    error: error || 'The forecast heatmap could not be loaded.',
   }[status]
 
   return (
