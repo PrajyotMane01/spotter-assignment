@@ -42,7 +42,7 @@ export default function RouteInsights({ route, heatmap, forecastHour }) {
     .map((p) => p.scores[forecastHour] ?? 0)
 
   return (
-    <section className="glass w-[300px] rounded-2xl p-4">
+    <section className="glass w-0 min-w-full rounded-2xl p-4">
       <button
         type="button"
         onClick={() => setOpen(!open)}

@@ -81,14 +81,15 @@ function App() {
         onSelect={setSelectedId}
         onSubmit={handleSubmit}
       />
-      <div className="absolute top-4 right-4 z-10 flex flex-col items-end gap-2">
+      {/* The legend sets the column width; the insights card matches it */}
+      <div className="absolute top-4 right-4 z-10 flex w-max flex-col items-end gap-2">
         <RiskLegend />
-        <CheckpointToggle checked={showCheckpoints} onChange={setShowCheckpoints} />
         <RouteInsights
           route={result?.routes.find((r) => r.id === selectedId)}
           heatmap={heatmap}
           forecastHour={forecastHour}
         />
+        <CheckpointToggle checked={showCheckpoints} onChange={setShowCheckpoints} />
       </div>
       <div className="absolute bottom-6 left-[calc(396px+(100%-396px)/2)] z-10 -translate-x-1/2">
         <ForecastSlider
