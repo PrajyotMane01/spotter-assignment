@@ -14,7 +14,37 @@ function Field({ label, children }) {
   )
 }
 
-export default function TripForm({ loading, onSubmit }) {
+const shortPlace = (text) => text.split(',')[0].trim()
+
+function Summary({ trip, onEdit }) {
+  const when = new Date(`${trip.date}T${trip.time}`).toLocaleDateString([], {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
+      <div className="min-w-0">
+        <p className="truncate text-base font-light text-white">
+          {shortPlace(trip.origin)} <span className="text-white/40">→</span> {shortPlace(trip.destination)}
+        </p>
+        <p className="mt-0.5 truncate text-xs font-light text-white/50">
+          {when} · {trip.time} · {Number(trip.loadLb).toLocaleString()} lb
+          {trip.simulate && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5">Simulated</span>}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onEdit}
+        className="shrink-0 rounded-full border border-white/15 px-3 py-1 text-xs font-light text-white/80 transition hover:bg-white/10"
+      >
+        Edit
+      </button>
+    </div>
+  )
+}
+
+export default function TripForm({ loading, collapsed, onSubmit, onEdit }) {
   const [trip, setTrip] = useState({
     origin: '',
     destination: '',
@@ -26,32 +56,48 @@ export default function TripForm({ loading, onSubmit }) {
 
   const update = (field) => (e) => setTrip({ ...trip, [field]: e.target.value })
 
+  const swap = () => setTrip({ ...trip, origin: trip.destination, destination: trip.origin })
+
   const handleSubmit = (e) => {
     e.preventDefault()
     const { date, time, ...rest } = trip
     onSubmit({ ...rest, departure: `${date}T${time}`, loadLb: Number(trip.loadLb) })
   }
 
+  if (collapsed) return <Summary trip={trip} onEdit={onEdit} />
+
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
-      <Field label="Origin">
-        <input
-          required
-          className={fieldClass}
-          placeholder="Lemont, IL"
-          value={trip.origin}
-          onChange={update('origin')}
-        />
-      </Field>
-      <Field label="Destination">
-        <input
-          required
-          className={fieldClass}
-          placeholder="Channahon, IL"
-          value={trip.destination}
-          onChange={update('destination')}
-        />
-      </Field>
+      <div className="relative space-y-3">
+        <Field label="Origin">
+          <input
+            required
+            className={`${fieldClass} pr-11`}
+            placeholder="Lemont, IL"
+            value={trip.origin}
+            onChange={update('origin')}
+          />
+        </Field>
+        <Field label="Destination">
+          <input
+            required
+            className={`${fieldClass} pr-11`}
+            placeholder="Channahon, IL"
+            value={trip.destination}
+            onChange={update('destination')}
+          />
+        </Field>
+        <button
+          type="button"
+          onClick={swap}
+          aria-label="Swap origin and destination"
+          className="absolute top-1/2 right-2 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full border border-white/15 bg-[#161c1a] text-white/70 transition hover:bg-white/15 hover:text-white"
+        >
+          <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M8 4v16M8 4 4 8M8 4l4 4M16 20V4M16 20l-4-4M16 20l4-4" />
+          </svg>
+        </button>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date">
           <input

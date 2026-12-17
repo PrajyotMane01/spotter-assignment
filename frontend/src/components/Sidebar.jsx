@@ -1,8 +1,15 @@
+import { useState } from 'react'
 import BackendStatus from './BackendStatus'
 import RouteCard from './RouteCard'
 import TripForm from './TripForm'
 
 export default function Sidebar({ loading, error, result, selectedId, onSelect, onSubmit }) {
+  // After a successful search the form folds into a one-line trip summary
+  const [editing, setEditing] = useState(true)
+  const search = async (trip) => {
+    if (await onSubmit(trip)) setEditing(false)
+  }
+
   return (
     <aside className="glass absolute top-4 bottom-4 left-4 z-10 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-5 overflow-y-auto no-scrollbar rounded-3xl p-5">
       <header>
@@ -13,7 +20,12 @@ export default function Sidebar({ loading, error, result, selectedId, onSelect, 
         <h1 className="mt-1 text-2xl font-light tracking-tight">Weather-Aware Routing</h1>
       </header>
 
-      <TripForm loading={loading} onSubmit={onSubmit} />
+      <TripForm
+        loading={loading}
+        collapsed={Boolean(result) && !editing}
+        onSubmit={search}
+        onEdit={() => setEditing(true)}
+      />
 
       <section className="flex-1">
         <h2 className="mb-2 text-xs font-light uppercase tracking-wider text-white/40">

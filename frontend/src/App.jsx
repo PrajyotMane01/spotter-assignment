@@ -52,13 +52,15 @@ function App() {
     setError(null)
     try {
       const data = await fetchRoutes(trip)
-      if (requestId !== latestRequest.current) return
+      if (requestId !== latestRequest.current) return false
       setResult(data)
       setSelectedId(data.recommended_id)
       loadHeatmap(data, trip.loadLb, requestId)
+      return true
     } catch (e) {
-      if (requestId !== latestRequest.current) return
+      if (requestId !== latestRequest.current) return false
       setError(e instanceof TypeError ? 'Cannot reach the server. Is the backend running?' : e.message)
+      return false
     } finally {
       if (requestId === latestRequest.current) setLoading(false)
     }
