@@ -5,6 +5,11 @@ function clock(startIso, hour) {
   return when.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 }
 
+function tick(startIso, hour) {
+  const when = new Date(new Date(startIso).getTime() + hour * 3_600_000)
+  return when.toLocaleString([], { weekday: 'short', hour: 'numeric' })
+}
+
 export default function ForecastSlider({ hour, onChange, start, status, error }) {
   const ready = status === 'ready'
   const hint = {
@@ -41,7 +46,7 @@ export default function ForecastSlider({ hour, onChange, start, status, error })
       />
       <div className="mt-1 flex justify-between text-[11px] font-light text-white/30">
         {[0, 12, 24, 36, 48].map((h) => (
-          <span key={h}>{h === 0 ? 'Depart' : `+${h}h`}</span>
+          <span key={h}>{ready ? tick(start, h) : h === 0 ? 'Depart' : `+${h}h`}</span>
         ))}
       </div>
     </div>
