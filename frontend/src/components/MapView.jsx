@@ -37,5 +37,11 @@ export default function MapView() {
     )
   }
 
-  return <div ref={containerRef} className="absolute inset-0" />
+  // mapbox-gl.css forces position: relative on the map element, so the
+  // absolutely positioned wrapper gives it a size.
+  return (
+    <div className="absolute inset-0">
+      <div ref={containerRef} className="h-full w-full" />
+    </div>
+  )
 }

@@ -34,3 +34,8 @@ body {
   font-family: var(--font-sans);
   color-scheme: dark;
 }
+
+/* Keep the Mapbox logo and attribution clear of the sidebar */
+.mapboxgl-ctrl-bottom-left {
+  left: 412px;
+}
