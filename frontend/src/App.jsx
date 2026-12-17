@@ -13,9 +13,9 @@ function App() {
   }, [])
 
   return (
-    <main>
-      <h1>Weather-Aware Truck Routing</h1>
-      <p>Backend status: {status}</p>
+    <main className="p-8">
+      <h1 className="text-2xl font-bold">Weather-Aware Truck Routing</h1>
+      <p className="mt-2 text-gray-600">Backend status: {status}</p>
     </main>
   )
 }
