@@ -33,9 +33,26 @@ function checkpointCollection(route) {
   }
 }
 
+function endpointCollection(result) {
+  return {
+    type: 'FeatureCollection',
+    features: result
+      ? [
+          { kind: 'origin', place: result.origin },
+          { kind: 'destination', place: result.destination },
+        ].map(({ kind, place }) => ({
+          type: 'Feature',
+          properties: { kind },
+          geometry: { type: 'Point', coordinates: [place.lng, place.lat] },
+        }))
+      : [],
+  }
+}
+
 function addLayers(map) {
   map.addSource('routes', { type: 'geojson', data: EMPTY })
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
+  map.addSource('endpoints', { type: 'geojson', data: EMPTY })
   map.addLayer({
     id: 'routes-alt',
     type: 'line',
@@ -63,13 +80,54 @@ function addLayers(map) {
       'circle-stroke-width': 2,
     },
   })
+
+  // Origin: solid dot. Destination: ring with a dot. Both have a soft halo.
+  // Drawn by the map itself, so they stay locked to the route while zooming.
+  const isOrigin = ['==', ['get', 'kind'], 'origin']
+  const isDestination = ['==', ['get', 'kind'], 'destination']
+  map.addLayer({
+    id: 'endpoints-halo',
+    type: 'circle',
+    source: 'endpoints',
+    paint: { 'circle-radius': 14, 'circle-color': '#ffffff', 'circle-opacity': 0.22 },
+  })
+  map.addLayer({
+    id: 'origin',
+    type: 'circle',
+    source: 'endpoints',
+    filter: isOrigin,
+    paint: {
+      'circle-radius': 8,
+      'circle-color': '#ffffff',
+      'circle-stroke-color': '#0b0f0e',
+      'circle-stroke-width': 3,
+    },
+  })
+  map.addLayer({
+    id: 'destination-ring',
+    type: 'circle',
+    source: 'endpoints',
+    filter: isDestination,
+    paint: {
+      'circle-radius': 9,
+      'circle-color': '#0b0f0e',
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 2.5,
+    },
+  })
+  map.addLayer({
+    id: 'destination-dot',
+    type: 'circle',
+    source: 'endpoints',
+    filter: isDestination,
+    paint: { 'circle-radius': 4, 'circle-color': '#ffffff' },
+  })
 }
 
 export default function MapView({ result, selectedId }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const readyRef = useRef(false)
-  const markersRef = useRef([])
   const latest = useRef({ result, selectedId })
 
   // Push the current routes into the map. Reads from `latest` so it is safe
@@ -81,18 +139,10 @@ export default function MapView({ result, selectedId }) {
     const routes = result?.routes ?? []
     map.getSource('routes').setData(routeCollection(routes, selectedId))
     map.getSource('checkpoints').setData(checkpointCollection(routes.find((r) => r.id === selectedId)))
+    map.getSource('endpoints').setData(endpointCollection(result))
 
     if (!fit) return
-    markersRef.current.forEach((marker) => marker.remove())
-    markersRef.current = []
     if (!result) return
-    for (const [place, kind] of [[result.origin, 'origin'], [result.destination, 'destination']]) {
-      const element = document.createElement('div')
-      element.className = `pin pin-${kind}`
-      markersRef.current.push(
-        new mapboxgl.Marker({ element, anchor: 'center' }).setLngLat([place.lng, place.lat]).addTo(map),
-      )
-    }
     const bounds = new mapboxgl.LngLatBounds()
     routes.forEach((route) => route.geometry.forEach((point) => bounds.extend(point)))
     map.fitBounds(bounds, { padding: FIT_PADDING, duration: 800 })
@@ -118,7 +168,6 @@ export default function MapView({ result, selectedId }) {
     })
     return () => {
       readyRef.current = false
-      markersRef.current = []
       mapRef.current = null
       map.remove()
     }

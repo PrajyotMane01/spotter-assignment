@@ -39,32 +39,3 @@ body {
 .mapboxgl-map .mapboxgl-ctrl-bottom-left {
   left: 412px;
 }
-
-/* Flat circular map pins: a solid dot for the origin, a ring with a dot for the destination */
-.pin {
-  box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-}
-
-.pin-origin {
-  background: #ffffff;
-  border: 4px solid #0b0f0e;
-  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.3);
-}
-
-.pin-destination {
-  position: relative;
-  background: rgba(11, 15, 14, 0.7);
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.22);
-}
-
-.pin-destination::after {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  border-radius: 50%;
-  background: #ffffff;
-}
