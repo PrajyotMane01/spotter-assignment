@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import PlaceInput from './PlaceInput'
 
 const fieldClass =
   'w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm font-light text-white placeholder:text-white/30 outline-none transition focus:border-accent/60 focus:bg-white/8'
@@ -44,7 +45,7 @@ function Summary({ trip, simulate, onEdit }) {
   )
 }
 
-export default function TripForm({ loading, collapsed, simulate, onSubmit, onEdit }) {
+export default function TripForm({ loading, collapsed, simulate, onSubmit, onEdit, onPick }) {
   const [trip, setTrip] = useState({
     origin: '',
     destination: '',
@@ -53,14 +54,41 @@ export default function TripForm({ loading, collapsed, simulate, onSubmit, onEdi
     loadLb: '',
   })
 
+  // The place picked from the suggestions, if any. Typing again clears it.
+  const [picked, setPicked] = useState({ origin: null, destination: null })
+
+  const type = (field) => (text) => {
+    setTrip({ ...trip, [field]: text })
+    if (picked[field]) {
+      setPicked({ ...picked, [field]: null })
+      onPick(field, null)
+    }
+  }
+  const pick = (field) => (place) => {
+    setTrip({ ...trip, [field]: place.label })
+    setPicked({ ...picked, [field]: place })
+    onPick(field, place)
+  }
+
   const update = (field) => (e) => setTrip({ ...trip, [field]: e.target.value })
 
-  const swap = () => setTrip({ ...trip, origin: trip.destination, destination: trip.origin })
+  const swap = () => {
+    setTrip({ ...trip, origin: trip.destination, destination: trip.origin })
+    setPicked({ origin: picked.destination, destination: picked.origin })
+    onPick('origin', picked.destination)
+    onPick('destination', picked.origin)
+  }
 
   const handleSubmit = (e) => {
     e.preventDefault()
     const { date, time, ...rest } = trip
-    onSubmit({ ...rest, departure: `${date}T${time}`, loadLb: Number(trip.loadLb) })
+    onSubmit({
+      ...rest,
+      origin: picked.origin ?? trip.origin,
+      destination: picked.destination ?? trip.destination,
+      departure: `${date}T${time}`,
+      loadLb: Number(trip.loadLb),
+    })
   }
 
   if (collapsed) return <Summary trip={trip} simulate={simulate} onEdit={onEdit} />
@@ -69,21 +97,21 @@ export default function TripForm({ loading, collapsed, simulate, onSubmit, onEdi
     <form onSubmit={handleSubmit} className="space-y-3">
       <div className="relative space-y-3">
         <Field label="Origin">
-          <input
-            required
+          <PlaceInput
             className={`${fieldClass} pr-11`}
             placeholder="Lemont, IL"
             value={trip.origin}
-            onChange={update('origin')}
+            onType={type('origin')}
+            onPick={pick('origin')}
           />
         </Field>
         <Field label="Destination">
-          <input
-            required
+          <PlaceInput
             className={`${fieldClass} pr-11`}
             placeholder="Channahon, IL"
             value={trip.destination}
-            onChange={update('destination')}
+            onType={type('destination')}
+            onPick={pick('destination')}
           />
         </Field>
         <button

@@ -17,6 +17,8 @@ function App() {
   const [heatmapError, setHeatmapError] = useState(null)
   const [showCheckpoints, setShowCheckpoints] = useState(false)
   const [simulate, setSimulate] = useState(false)
+  // Places picked in the form, shown on the map before any search
+  const [pins, setPins] = useState({ origin: null, destination: null })
   const latestRequest = useRef(0)
   const lastTrip = useRef(null)
 
@@ -82,6 +84,7 @@ function App() {
         heatmap={heatmap}
         forecastHour={forecastHour}
         showCheckpoints={showCheckpoints}
+        pins={pins}
       />
       <Sidebar
         loading={loading}
@@ -89,6 +92,7 @@ function App() {
         result={result}
         selectedId={selectedId}
         simulate={simulate}
+        onPick={(field, place) => setPins((p) => ({ ...p, [field]: place }))}
         onSelect={setSelectedId}
         onSubmit={handleSubmit}
       />

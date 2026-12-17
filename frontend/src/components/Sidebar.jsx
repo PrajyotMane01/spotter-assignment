@@ -3,7 +3,7 @@ import BackendStatus from './BackendStatus'
 import RouteCard from './RouteCard'
 import TripForm from './TripForm'
 
-export default function Sidebar({ loading, error, result, selectedId, simulate, onSelect, onSubmit }) {
+export default function Sidebar({ loading, error, result, selectedId, simulate, onSelect, onSubmit, onPick }) {
   // After a successful search the form folds into a one-line trip summary
   const [editing, setEditing] = useState(true)
   const search = async (trip) => {
@@ -24,6 +24,7 @@ export default function Sidebar({ loading, error, result, selectedId, simulate, 
         loading={loading}
         collapsed={Boolean(result) && !editing}
         simulate={simulate}
+        onPick={onPick}
         onSubmit={search}
         onEdit={() => setEditing(true)}
       />

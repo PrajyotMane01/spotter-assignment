@@ -27,3 +27,11 @@ export async function fetchHeatmap({ points, departure, loadLb, simulate }) {
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
   return data
 }
+
+// Place suggestions for what the user has typed so far
+export async function fetchPlaces(query, signal) {
+  const response = await fetch(`${API_URL}/api/places?q=${encodeURIComponent(query)}`, { signal })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
+  return data.places
+}

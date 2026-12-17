@@ -136,3 +136,34 @@ class HereRouterTests(SimpleTestCase):
     def test_missing_key(self):
         with self.assertRaises(RoutingError):
             HereRouter("")
+
+
+class HereGeocoderTests(SimpleTestCase):
+    ITEMS = {
+        "items": [
+            {"title": "Joliet, IL, United States", "position": {"lat": 41.52, "lng": -88.08}},
+            {"title": "Joliet, MT, United States", "position": {"lat": 45.48, "lng": -108.97}},
+            {"title": "No position here"},
+        ]
+    }
+
+    def geocoder(self):
+        from api.routing.geocode import HereGeocoder
+
+        self.urls = []
+
+        def fetch(url):
+            self.urls.append(url)
+            return self.ITEMS
+
+        return HereGeocoder("key", fetch=fetch)
+
+    def test_suggest_returns_label_and_position(self):
+        places = self.geocoder().suggest("Joliet", limit=5)
+        self.assertEqual(places[0], {"label": "Joliet, IL, United States", "lng": -88.08, "lat": 41.52})
+        self.assertEqual(len(places), 2)  # the item without a position is dropped
+        self.assertIn("limit=5", self.urls[0])
+        self.assertIn("countryCode%3AUSA", self.urls[0])
+
+    def test_geocode_still_returns_best_match(self):
+        self.assertEqual(self.geocoder().geocode("Joliet"), (-88.08, 41.52, "Joliet, IL, United States"))

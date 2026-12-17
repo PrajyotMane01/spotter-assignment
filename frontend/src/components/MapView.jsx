@@ -46,19 +46,21 @@ function checkpointCollection(route) {
   }
 }
 
-function endpointCollection(result) {
+// Origin and destination dots. Places picked in the form show straight away;
+// otherwise the ends of the current search are shown.
+function endpointCollection(origin, destination) {
   return {
     type: 'FeatureCollection',
-    features: result
-      ? [
-          { kind: 'origin', place: result.origin },
-          { kind: 'destination', place: result.destination },
-        ].map(({ kind, place }) => ({
-          type: 'Feature',
-          properties: { kind },
-          geometry: { type: 'Point', coordinates: [place.lng, place.lat] },
-        }))
-      : [],
+    features: [
+      { kind: 'origin', place: origin },
+      { kind: 'destination', place: destination },
+    ]
+      .filter(({ place }) => place)
+      .map(({ kind, place }) => ({
+        type: 'Feature',
+        properties: { kind },
+        geometry: { type: 'Point', coordinates: [place.lng, place.lat] },
+      })),
   }
 }
 
@@ -185,12 +187,21 @@ function addLayers(map) {
   })
 }
 
-export default function MapView({ result, selectedId, heatmap, forecastHour, showCheckpoints }) {
+export default function MapView({ result, selectedId, heatmap, forecastHour, showCheckpoints, pins }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const readyRef = useRef(false)
-  const latest = useRef({ result, selectedId, heatmap, forecastHour, showCheckpoints })
+  const latest = useRef({ result, selectedId, heatmap, forecastHour, showCheckpoints, pins })
   const popupRef = useRef(null)
+
+  const syncEndpoints = () => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    const { result, pins } = latest.current
+    map
+      .getSource('endpoints')
+      .setData(endpointCollection(pins?.origin ?? result?.origin, pins?.destination ?? result?.destination))
+  }
 
   // Push the current routes into the map. Reads from `latest` so it is safe
   // to call from the map's load event as well as from effects.
@@ -201,7 +212,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     const routes = result?.routes ?? []
     map.getSource('routes').setData(routeCollection(routes, selectedId))
     map.getSource('checkpoints').setData(checkpointCollection(routes.find((r) => r.id === selectedId)))
-    map.getSource('endpoints').setData(endpointCollection(result))
+    syncEndpoints()
 
     if (!fit) return
     if (!result) return
@@ -283,7 +294,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
 
   // Keep `latest` current before the effects below read it
   useEffect(() => {
-    latest.current = { result, selectedId, heatmap, forecastHour, showCheckpoints }
+    latest.current = { result, selectedId, heatmap, forecastHour, showCheckpoints, pins }
   })
 
   // New results: redraw and fit the view
@@ -299,6 +310,20 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
   }, [showCheckpoints])
   // Slider moved: only the gradient colors change, so this stays cheap
   useEffect(() => paintRibbon(), [forecastHour])
+  // A place was picked in the form: mark it and bring it into view
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    syncEndpoints()
+    const picked = [pins?.origin, pins?.destination].filter(Boolean)
+    if (picked.length === 2) {
+      const bounds = new mapboxgl.LngLatBounds()
+      picked.forEach((place) => bounds.extend([place.lng, place.lat]))
+      map.fitBounds(bounds, { padding: FIT_PADDING, maxZoom: 11, duration: 900 })
+    } else if (picked.length === 1) {
+      map.flyTo({ center: [picked[0].lng, picked[0].lat], zoom: 9, padding: FIT_PADDING, duration: 900 })
+    }
+  }, [pins])
   // Selecting another route: redraw only
   useEffect(() => sync(false), [selectedId])
 

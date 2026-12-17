@@ -19,10 +19,25 @@ class HereGeocoder:
 
     def geocode(self, query):
         """Return (lng, lat, label) for the best US match."""
+        items = self._search(query, 1)
+        if not items:
+            raise RoutingError(f"Could not find a location for '{query}'")
+        item = items[0]
+        return item["position"]["lng"], item["position"]["lat"], item["title"]
+
+    def suggest(self, query, limit=5):
+        """Up to `limit` US matches for what the user has typed so far, best first."""
+        return [
+            {"label": item["title"], "lng": item["position"]["lng"], "lat": item["position"]["lat"]}
+            for item in self._search(query, limit)
+            if "position" in item
+        ]
+
+    def _search(self, query, limit):
         params = {
             "q": query,
             "in": "countryCode:USA",
-            "limit": 1,
+            "limit": limit,
             "apiKey": self._api_key,
         }
         try:
@@ -31,9 +46,4 @@ class HereGeocoder:
             raise RoutingError(f"HERE geocoding failed (HTTP {e.code})") from None
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
             raise RoutingError("HERE geocoding is unreachable") from None
-
-        items = data.get("items", [])
-        if not items:
-            raise RoutingError(f"Could not find a location for '{query}'")
-        item = items[0]
-        return item["position"]["lng"], item["position"]["lat"], item["title"]
+        return data.get("items", [])

@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .geo import ALLOWED_INTERVALS_MILES, cumulative_miles, sample_checkpoints, slice_path
 from .recommend import explain, rank_routes, summarize_route
@@ -44,12 +44,36 @@ class BadRequest(Exception):
     pass
 
 
-def _parse_trip(body):
-    """Validate the request body; return (origin, destination, departure, load_lb, interval)."""
-    origin = str(body.get("origin", "")).strip()
-    destination = str(body.get("destination", "")).strip()
-    if not origin or not destination:
+def _parse_place(value, name):
+    """A place is typed text, or a picked place: {"label", "lng", "lat"}."""
+    if isinstance(value, dict):
+        try:
+            lng, lat = float(value["lng"]), float(value["lat"])
+        except (KeyError, TypeError, ValueError):
+            raise BadRequest(f"{name} must have a numeric lng and lat") from None
+        if not (-180 <= lng <= 180 and -90 <= lat <= 90):
+            raise BadRequest(f"{name} has an invalid coordinate")
+        return {"label": str(value.get("label") or f"{lat:.4f}, {lng:.4f}"), "lng": lng, "lat": lat}
+    text = str(value or "").strip()
+    if not text:
         raise BadRequest("origin and destination are required")
+    return text
+
+
+def _resolve(geocoder, place):
+    """(lng, lat, label) for a place, geocoding only when it is typed text."""
+    if isinstance(place, dict):
+        return place["lng"], place["lat"], place["label"]
+    return geocoder.geocode(place)
+
+
+def _parse_trip(body):
+    """Validate the request body; return (origin, destination, departure, load_lb, interval).
+
+    origin and destination are typed text or picked places (see `_parse_place`).
+    """
+    origin = _parse_place(body.get("origin"), "origin")
+    destination = _parse_place(body.get("destination"), "destination")
 
     try:
         departure = datetime.fromisoformat(str(body.get("departure", "")).replace("Z", "+00:00"))
@@ -88,6 +112,27 @@ def _corridor(coords, duration_s, spacing):
     ]
 
 
+PLACES_MIN_CHARS = 3
+PLACES_CACHE_SECONDS = 60 * 60
+
+
+@require_GET
+def places(request):
+    """Places matching what the user has typed, for the origin and destination boxes."""
+    query = " ".join(request.GET.get("q", "").split())
+    if len(query) < PLACES_MIN_CHARS:
+        return JsonResponse({"places": []})
+    key = f"places:{query.lower()}"
+    found = cache.get(key)
+    if found is None:
+        try:
+            found = get_geocoder().suggest(query)
+        except RoutingError as e:
+            return JsonResponse({"error": str(e)}, status=502)
+        cache.set(key, found, PLACES_CACHE_SECONDS)
+    return JsonResponse({"places": found})
+
+
 @csrf_exempt
 @require_POST
 def routes(request):
@@ -103,8 +148,8 @@ def routes(request):
     simulated = body.get("simulate") is True
     try:
         geocoder = get_geocoder()
-        o_lng, o_lat, o_label = geocoder.geocode(origin_q)
-        d_lng, d_lat, d_label = geocoder.geocode(destination_q)
+        o_lng, o_lat, o_label = _resolve(geocoder, origin_q)
+        d_lng, d_lat, d_label = _resolve(geocoder, destination_q)
         found = get_router().routes(
             (o_lng, o_lat),
             (d_lng, d_lat),

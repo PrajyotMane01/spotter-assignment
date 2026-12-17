@@ -21,6 +21,17 @@ class FakeGeocoder:
         return (-88.0, 41.5, query + ", IL") if query == "A" else (-87.0, 41.5, query + ", IL")
 
 
+class FakeSuggestGeocoder(FakeGeocoder):
+    def __init__(self):
+        self.queries = []
+
+    def suggest(self, query, limit=5):
+        self.queries.append(query)
+        if query == "broken":
+            raise RoutingError("HERE geocoding is unreachable")
+        return [{"label": query + ", IL, United States", "lng": -88.0, "lat": 41.5}]
+
+
 class FakeRouter:
     def __init__(self, routes):
         self.calls = []
@@ -296,3 +307,72 @@ class SimulatedViewTests(TestCase):
         route = self.post(self.valid()).json()["routes"][0]
         self.assertTrue(all(p["segment_miles"] >= 0 for p in route["checkpoints"]))
         self.assertGreater(sum(p["segment_miles"] for p in route["checkpoints"]), 0)
+
+
+class PlacesViewTests(TestCase):
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.geocoder = FakeSuggestGeocoder()
+        patcher = patch("api.views.get_geocoder", return_value=self.geocoder)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_returns_matches(self):
+        body = self.client.get("/api/places", {"q": "Joliet"}).json()
+        self.assertEqual(body["places"][0]["label"], "Joliet, IL, United States")
+        self.assertEqual(set(body["places"][0]), {"label", "lng", "lat"})
+
+    def test_short_queries_are_not_looked_up(self):
+        for q in ("", "Jo", "  a "):
+            with self.subTest(q=q):
+                self.assertEqual(self.client.get("/api/places", {"q": q}).json(), {"places": []})
+        self.assertEqual(self.geocoder.queries, [])
+
+    def test_repeated_query_is_cached(self):
+        self.client.get("/api/places", {"q": "Joliet"})
+        self.client.get("/api/places", {"q": "  joliet "})
+        self.assertEqual(len(self.geocoder.queries), 1)
+
+    def test_geocoder_failure_is_502(self):
+        response = self.client.get("/api/places", {"q": "broken"})
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("unreachable", response.json()["error"])
+
+    def test_post_not_allowed(self):
+        self.assertEqual(self.client.post("/api/places").status_code, 405)
+
+
+class PickedPlaceTests(TestCase):
+    """A place picked from the suggestions is used as is, without geocoding again."""
+
+    def setUp(self):
+        self.router = FakeRouter([Route(CALM_LINE, 52.0, 3600)])
+        self.geocoder = FakeGeocoder()
+        for name, obj in dict(get_geocoder=self.geocoder, get_router=self.router, get_weather=FakeWeather()).items():
+            patcher = patch(f"api.views.{name}", return_value=obj)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.geocoder.geocode = lambda q: self.fail(f"geocoded {q!r}")
+
+    def post(self, **overrides):
+        body = {
+            "origin": {"label": "Lemont, IL, United States", "lng": -88.0, "lat": 41.5},
+            "destination": {"label": "Channahon, IL, United States", "lng": -87.0, "lat": 41.5},
+            "departure": "2026-12-18T12:00:00Z",
+            "load_lb": 42000,
+            **overrides,
+        }
+        return self.client.post("/api/routes", json.dumps(body), content_type="application/json")
+
+    def test_picked_places_skip_geocoding(self):
+        response = self.post()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["origin"]["label"], "Lemont, IL, United States")
+        self.assertEqual(self.router.calls[0][:2], ((-88.0, 41.5), (-87.0, 41.5)))
+
+    def test_bad_picked_place_is_400(self):
+        for origin in ({"label": "x"}, {"lng": "a", "lat": 1}, {"lng": 500, "lat": 1}):
+            with self.subTest(origin=origin):
+                self.assertEqual(self.post(origin=origin).status_code, 400)
