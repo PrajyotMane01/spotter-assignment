@@ -96,14 +96,14 @@ function addLayers(map) {
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
   map.addSource('endpoints', { type: 'geojson', data: EMPTY })
   map.addSource('ribbon', { type: 'geojson', data: EMPTY, lineMetrics: true })
-  // Soft glow under the route lines. Only the selected route gets the forecast
+  // Soft halo under the route lines. Only the selected route gets the forecast
   // ribbon; the other routes stay plain dashed lines.
   map.addLayer({
-    id: 'ribbon-glow',
+    id: 'ribbon-halo',
     type: 'line',
     source: 'ribbon',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-width': 26, 'line-blur': 20, 'line-opacity': 0.5, 'line-gradient': EMPTY_GRADIENT },
+    paint: { 'line-width': 16, 'line-opacity': 0.22, 'line-gradient': EMPTY_GRADIENT },
   })
   map.addLayer({
     id: 'routes-alt',
@@ -127,7 +127,7 @@ function addLayers(map) {
     type: 'line',
     source: 'ribbon',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-width': 7, 'line-gradient': EMPTY_GRADIENT },
+    paint: { 'line-width': 6, 'line-gradient': EMPTY_GRADIENT },
   })
   map.addLayer({
     id: 'checkpoints',
@@ -221,7 +221,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     const { progress, points } = ribbon.current
     const gradient = ribbonGradient(progress, points, latest.current.forecastHour)
     map.setPaintProperty('ribbon', 'line-gradient', gradient)
-    map.setPaintProperty('ribbon-glow', 'line-gradient', gradient)
+    map.setPaintProperty('ribbon-halo', 'line-gradient', gradient)
   }
   const syncRibbon = () => {
     const map = mapRef.current

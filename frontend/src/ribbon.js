@@ -4,17 +4,14 @@
 import { RISK_LEVELS } from './risk'
 
 const FLAT = ['interpolate', ['linear'], ['line-progress'], 0, '#4ade80', 1, '#4ade80']
-const PALETTE = RISK_LEVELS.map(({ color }) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)))
 
 export const EMPTY_GRADIENT = FLAT
 
-// Score 0-4 to a color, blending between neighbouring risk colors
+// Score 0-4 to the color of its risk level. Inside a band the color stays that
+// level's color, so the ribbon matches the route cards and legend; the gradient
+// only blends where the level actually changes.
 export function scoreColor(score) {
-  const s = Math.min(PALETTE.length - 1, Math.max(0, score))
-  const k = Math.min(PALETTE.length - 2, Math.floor(s))
-  const t = s - k
-  const [a, b] = [PALETTE[k], PALETTE[k + 1]]
-  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`
+  return RISK_LEVELS[Math.min(RISK_LEVELS.length - 1, Math.max(0, Math.floor(score + 1e-9)))].color
 }
 
 // The route as one continuous line of [lng, lat]
