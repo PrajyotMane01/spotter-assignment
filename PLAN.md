@@ -17,7 +17,7 @@ A React + Django web app that helps a truck driver pick the safest route from 3 
 | Routing | OpenRouteService `driving-hgv` (OSM, truck-aware) | Behind a provider interface. Fallback: HERE Routing v8 (`transportMode=truck`) |
 | Weather | Open-Meteo | Free, no key, batched multi-point hourly forecast, mph/inch units |
 | Backend | Django + Django REST Framework | Risk engine, checkpoints, ETAs, recommendation |
-| Tests | pytest (backend), Vitest (frontend) | Risk engine boundary tests are the priority |
+| Tests | Django test runner (backend), Vitest (frontend) | Risk engine boundary tests are the priority |
 | Hosting | Vercel (frontend + Django serverless) | Fallback for backend: Render or Fly.io. Frontend alternative: Cloudflare Pages |
 | Dev | Local machine, no AWS | |
 | Repo | GitHub `prajyotmane01/spotter-assignment` (public) | |
@@ -45,6 +45,27 @@ Load overrides:
 - Wind 35-44 mph and load >40,000 lb: Severe
 
 Checkpoint risk = worst of wind, rain and snow after overrides.
+
+### Boundary convention
+The brief's ranges share edge values (rain 0.25, snow 1.0). A shared edge goes to the higher level (conservative). Where the brief says strictly "greater than" for No Travel (rain 1.00, snow 3.0, loads of 30,000 / 40,000 lb), the limit itself does not trigger it. These choices are covered by boundary tests in `backend/api/tests/test_risk.py`.
+
+## Sources and Rationale
+
+The thresholds and load rules come from the assessment brief and are implemented as given. The sources below were checked to see whether the brief's numbers are reasonable, and where they differ. They are living reference pages (current text of regulations and agency pages); we could not confirm a 2026 publication date for each, so each entry notes what it is.
+
+| Topic | Source | What it says | How it relates to our rules |
+|---|---|---|---|
+| Wind | [NWS High Wind Warning criteria (glossary)](https://forecast.weather.gov/glossary.php?word=high+wind+warning), [NWS CTP criteria page](https://www.weather.gov/ctp/wwacriteria) | High Wind Warning: sustained 40+ mph for 1+ hour, or gusts 58+ mph | Our High band (35-44 mph) brackets the 40 mph warning level. Our No Travel at 55 mph is just under the 58 mph gust criterion, so it is the more cautious choice. |
+| Wind and trucks | [FHWA High Winds](https://ops.fhwa.dot.gov/weather/weather_events/high_winds.htm), [FHWA road weather impacts](https://ops.fhwa.dot.gov/weather/roadimpact.htm) | Wind affects stability of tall vehicles, and roads are closed to large trucks in high winds | Supports the load-based wind overrides. FHWA publishes no national truck wind limit. |
+| Wind restriction example | [FHWA review of state practices (2002)](https://ops.fhwa.dot.gov/weather/resources/publications/fhwa/ite2002_currentprac.pdf) | Montana I-90: advisory at 20 mph, high-profile vehicle restriction above 39 mph | Old and state-specific, but in the same range as our Moderate (25) and High (35) starts. |
+| Rain | [NWS ASOS present weather sensor](https://www.weather.gov/asos/PresentWeatherSensor.html), [NOAA weather glossary](https://www.noaa.gov/jetstream/appendix/weather-glossary-r) | Light up to 0.10 in/hr, moderate 0.11-0.30, heavy above 0.30 | Our Low/Moderate edge at 0.10 matches. Our scale is finer: High starts at 0.25 and Severe at 0.50, so NWS "heavy" (>0.30) spans our High and Severe. |
+| Snow | [NOAA Jetstream snow glossary](https://www.noaa.gov/jetstream/appendix/weather-glossary-s), [NWS snow spotter guidance](https://www.weather.gov/media/ffc/snow_measurement_guidelines.pdf), [NOAA snow intensity study (historical)](https://repository.library.noaa.gov/view/noaa/30378/noaa_30378_DS1.pdf) | NWS has no official in/hr snow categories. Intensity is by visibility, and field guidance treats about 1 in/hr as heavy. A historical study puts heavy above about 2.8 in/hr | Our High at 1.0 in/hr and Severe at 2.0-3.0 in/hr are consistent with these, though not taken from an official in/hr standard. |
+| Driver duty | [49 CFR 392.14, eCFR](https://www.ecfr.gov/current/title-49/subtitle-B/chapter-III/subchapter-B/part-392/subpart-B/section-392.14), [FMCSA 392.14](https://www.fmcsa.dot.gov/regulations/title49/section/392.14) | Extreme caution and reduced speed in hazardous conditions. Operation must stop if conditions become sufficiently dangerous. The driver decides. | There is no federal numeric limit, so thresholds are tool guidance. The app informs the driver and does not replace that judgment. |
+| Weather data | [Open-Meteo API docs](https://open-meteo.com/en/docs) | `wind_speed_unit=mph` and `precipitation_unit=inch` are supported. Snowfall is returned in cm (or inch), and the docs give a 1:7 water-to-snow conversion | We request mph and inch directly. Snow variable availability on the main forecast endpoint must be confirmed before relying on it. |
+
+Notes:
+- Federal regulations set no numeric wind, rain or snow limits for trucks. The brief's thresholds are an operational risk model, and the sources support their general scale rather than each exact number.
+- NWS wind criteria are for sustained wind and gusts. Which wind value we pass to the engine (sustained or gust) is decided when weather is integrated.
 
 ## Recommendation Order
 1. Fewest Severe miles
