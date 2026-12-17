@@ -14,7 +14,7 @@ A React + Django web app that helps a truck driver pick the safest route from 3 
 | Frontend | React (Vite) | SPA |
 | Map | Mapbox GL JS | Routes, checkpoints, heatmap layer |
 | Geocoding | Mapbox Geocoding API | Address autocomplete |
-| Routing | OpenRouteService `driving-hgv` (OSM, truck-aware) | Behind a provider interface. Fallback: HERE Routing v8 (`transportMode=truck`) |
+| Routing | HERE Routing v8 (`transportMode=truck`) | Behind a provider interface. Chosen after testing OpenRouteService (see below) |
 | Weather | Open-Meteo | Free, no key, batched multi-point hourly forecast, mph/inch units |
 | Backend | Django + Django REST Framework | Risk engine, checkpoints, ETAs, recommendation |
 | Tests | Django test runner (backend), Vitest (frontend) | Risk engine boundary tests are the priority |
@@ -91,7 +91,7 @@ Notes:
 9. README, deploy, Loom script and recording.
 
 ## Known Risks and Decisions
-- ORS public API limits alternatives on long trips (about 100 km). Test early and switch to HERE if it blocks the 3-route requirement.
+- **Routing provider decision.** Tested OpenRouteService `driving-hgv` on 2026-12-17: it returned 3 routes for Lemont to Channahon (about 30 mi), but Chicago to St. Louis and Chicago to Dallas failed with error 2004 (alternative routes are limited to about 100 km). We switched to HERE, which supports truck alternatives at any distance. Note ORS also moved from `api.openrouteservice.org` (shut down) to `api.heigit.org/openrouteservice`.
 - Mapbox Directions has no truck profile, so it is not used for routing.
 - Vercel serverless timeouts: batch and parallelize weather calls. Move the backend to Render or Fly.io if needed.
 - Gross vehicle weight for routing restrictions assumes a tractor-trailer tare added to the entered load weight (configurable). Weather risk rules use the entered load weight only.
@@ -100,6 +100,6 @@ Notes:
 
 ## Needed From Owner
 - Mapbox public token
-- OpenRouteService API key (HERE key only if we switch)
+- HERE API key (`HERE_API_KEY` in `backend/.env`)
 - Vercel account, and GitHub access for deploys
 - Loom recording
