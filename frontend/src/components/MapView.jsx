@@ -52,18 +52,8 @@ const heatColor = [
   1, 'rgba(192, 38, 211, 0.95)',
 ]
 
-// Routes that are not selected: the same band in neutral grey
-const heatGrey = [
-  'interpolate',
-  ['linear'],
-  ['heatmap-density'],
-  0, 'rgba(150, 160, 158, 0)',
-  0.1, 'rgba(150, 160, 158, 0.18)',
-  0.5, 'rgba(150, 160, 158, 0.3)',
-  1, 'rgba(150, 160, 158, 0.36)',
-]
-
-const routeFilter = (selectedId, selected) => [selected ? '==' : '!=', ['get', 'route'], selectedId ?? -1]
+// The heatmap is drawn for the selected route only
+const routeFilter = (selectedId) => ['==', ['get', 'route'], selectedId ?? -1]
 
 function heatWeight(hour, maxScore) {
   return ['/', ['coalesce', ['get', `h${hour}`], 0], maxScore]
@@ -167,28 +157,20 @@ function addLayers(map) {
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
   map.addSource('endpoints', { type: 'geojson', data: EMPTY })
   map.addSource('weather', { type: 'geojson', data: EMPTY })
-  // Under the routes, so the route lines stay readable. Unselected routes get a
-  // grey band; the selected route gets the colored forecast.
-  const heatPaint = (color, weight) => ({
-    'heatmap-weight': weight,
-    'heatmap-radius': heatRadius(DEFAULT_SPACING_MILES),
-    'heatmap-intensity': 1.25,
-    'heatmap-color': color,
-    'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 13, 0.4],
-  })
-  map.addLayer({
-    id: 'weather-heat-other',
-    type: 'heatmap',
-    source: 'weather',
-    filter: routeFilter(null, false),
-    paint: heatPaint(heatGrey, 0.6),
-  })
+  // Under the routes, so the route lines stay readable. Only the selected route
+  // gets a heatmap; the other routes stay plain dashed lines.
   map.addLayer({
     id: 'weather-heat',
     type: 'heatmap',
     source: 'weather',
-    filter: routeFilter(null, true),
-    paint: heatPaint(heatColor, heatWeight(0, 4)),
+    filter: routeFilter(null),
+    paint: {
+      'heatmap-weight': heatWeight(0, 4),
+      'heatmap-radius': heatRadius(DEFAULT_SPACING_MILES),
+      'heatmap-intensity': 1.25,
+      'heatmap-color': heatColor,
+      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 13, 0.4],
+    },
   })
   map.addLayer({
     id: 'routes-alt',
@@ -279,8 +261,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     map.getSource('routes').setData(routeCollection(routes, selectedId))
     map.getSource('checkpoints').setData(checkpointCollection(routes.find((r) => r.id === selectedId)))
     map.getSource('endpoints').setData(endpointCollection(result))
-    map.setFilter('weather-heat', routeFilter(selectedId, true))
-    map.setFilter('weather-heat-other', routeFilter(selectedId, false))
+    map.setFilter('weather-heat', routeFilter(selectedId))
 
     if (!fit) return
     if (!result) return
@@ -340,9 +321,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     const map = mapRef.current
     if (!map || !readyRef.current) return
     map.getSource('weather').setData(heatCollection(heatmap))
-    const radius = heatRadius(heatmap?.spacing_miles ?? DEFAULT_SPACING_MILES)
-    map.setPaintProperty('weather-heat', 'heatmap-radius', radius)
-    map.setPaintProperty('weather-heat-other', 'heatmap-radius', radius)
+    map.setPaintProperty('weather-heat', 'heatmap-radius', heatRadius(heatmap?.spacing_miles ?? DEFAULT_SPACING_MILES))
   }, [heatmap])
   // Checkpoints are off until the toggle is switched on
   useEffect(() => {
