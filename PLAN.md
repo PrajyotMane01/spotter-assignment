@@ -96,6 +96,10 @@ Notes:
 - **Route line simplification.** The route lines sent to the map are simplified on the server (Douglas-Peucker, each risk segment on its own so they still join without gaps). The tolerance grows with the trip length, from about 2 m up to about 7 m, so the line stays on the road even zoomed to street level (110 m cut corners visibly). Seattle to Miami (3,400 miles) went from 2.4 MB to about 630 KB and Chicago to Dallas from about 700 KB to 174 KB. Checkpoints, ETAs and weather still use the full-detail road; only the drawn line is simplified.
 - **ETA** assumes constant speed over a route (duration spread evenly by distance). This can be refined with per-step durations from the routing API.
 
+## Build Time
+
+About 5 hours 20 minutes of work: from the first commit (17 Dec 2026, 14:28) to the last feature commit before we stopped (the favicon, 19:48 the same day). Later commits that day were bug fixes found in testing (route line simplification and tolerance).
+
 ## Milestones
 1. Scaffold backend and frontend, create the repo. Done when `PLAN.md` is committed.
 2. Risk engine with boundary tests.
