@@ -31,7 +31,7 @@ export default function MapView() {
       <div className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_60%_40%,#16201d,#07090a_70%)]">
         <p className="glass max-w-sm rounded-2xl px-5 py-4 text-center text-sm font-light text-white/70">
           Add <code className="text-accent">VITE_MAPBOX_TOKEN</code> to{' '}
-          <code className="text-accent">frontend/.env.local</code> to load the map.
+          <code className="text-accent">frontend/.env.development</code> to load the map.
         </p>
       </div>
     )
