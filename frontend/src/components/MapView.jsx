@@ -86,9 +86,11 @@ export default function MapView({ result, selectedId }) {
     markersRef.current.forEach((marker) => marker.remove())
     markersRef.current = []
     if (!result) return
-    for (const place of [result.origin, result.destination]) {
+    for (const [place, kind] of [[result.origin, 'origin'], [result.destination, 'destination']]) {
+      const element = document.createElement('div')
+      element.className = `pin pin-${kind}`
       markersRef.current.push(
-        new mapboxgl.Marker({ color: '#ffffff' }).setLngLat([place.lng, place.lat]).addTo(map),
+        new mapboxgl.Marker({ element, anchor: 'center' }).setLngLat([place.lng, place.lat]).addTo(map),
       )
     }
     const bounds = new mapboxgl.LngLatBounds()
