@@ -73,14 +73,19 @@ export default function TripForm({ loading, onSubmit }) {
           />
         </Field>
       </div>
-      <label className="flex cursor-pointer items-center gap-2.5 text-xs font-light text-white/50">
+      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 transition hover:bg-white/8 select-none">
+        <span>
+          <span className="block text-sm font-light text-white">Simulate a storm</span>
+          <span className="block text-xs font-light text-white/40">Demo weather instead of the real forecast</span>
+        </span>
         <input
           type="checkbox"
+          role="switch"
           checked={trip.simulate}
           onChange={(e) => setTrip({ ...trip, simulate: e.target.checked })}
-          className="size-3.5 accent-accent"
+          className="peer sr-only"
         />
-        Simulate a storm (demo)
+        <span className="relative h-5 w-9 shrink-0 rounded-full bg-white/15 transition peer-checked:bg-white/80 peer-focus-visible:ring-2 peer-focus-visible:ring-white/60 after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4 peer-checked:after:bg-black" />
       </label>
       <button
         type="submit"

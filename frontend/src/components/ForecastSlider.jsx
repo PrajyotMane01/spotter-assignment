@@ -19,7 +19,7 @@ export default function ForecastSlider({ hour, onChange, start, status, error })
   }[status]
 
   return (
-    <div className="glass w-[min(560px,calc(100vw-2rem))] rounded-2xl px-5 py-4">
+    <div className="glass w-[min(860px,calc(100vw-460px))] min-w-[320px] rounded-2xl px-5 py-4">
       <div className="mb-2 flex items-baseline justify-between gap-4">
         <span className="text-xs font-light uppercase tracking-wider text-white/40">
           Weather if you leave at
