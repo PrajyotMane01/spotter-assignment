@@ -13,6 +13,7 @@ from .risk import classify_checkpoint, risk_score
 from .routing.base import RoutingError
 from .routing.geocode import HereGeocoder
 from .routing.here import HereRouter
+from .simulation import SimulatedWeather
 from .weather import OpenMeteo, WeatherError
 
 
@@ -99,6 +100,7 @@ def routes(request):
     except BadRequest as e:
         return JsonResponse({"error": str(e)}, status=400)
 
+    simulated = body.get("simulate") is True
     try:
         geocoder = get_geocoder()
         o_lng, o_lat, o_label = geocoder.geocode(origin_q)
@@ -119,7 +121,8 @@ def routes(request):
         for c in checkpoints
     ]
     try:
-        forecast = iter(get_weather().forecast(asked))
+        weather_source = SimulatedWeather() if simulated else get_weather()
+        forecast = iter(weather_source.forecast(asked))
     except WeatherError as e:
         return JsonResponse({"error": str(e)}, status=502)
 
@@ -139,6 +142,7 @@ def routes(request):
                     "lng": round(c.lng, 5),
                     "lat": round(c.lat, 5),
                     "mile": round(c.mile, 1),
+                    "segment_miles": round(c.segment_miles, 1),
                     "eta": eta.isoformat(),
                     "wind_mph": round(weather.wind_mph, 1),
                     "gust_mph": round(weather.gust_mph, 1),
@@ -191,6 +195,7 @@ def routes(request):
             "destination": {"label": d_label, "lng": d_lng, "lat": d_lat},
             "departure": departure.isoformat(),
             "interval_miles": interval,
+            "simulated": simulated,
             "corridor_spacing_miles": spacing,
             "recommended_id": result[0]["id"],
             "recommendation_reason": reason,
@@ -237,14 +242,16 @@ def heatmap(request):
     Each point is read at the time the truck would reach it, not at departure.
     """
     try:
-        points, departure, load_lb = _parse_heatmap(json.loads(request.body or b"{}"))
+        body = json.loads(request.body or b"{}")
+        points, departure, load_lb = _parse_heatmap(body)
     except json.JSONDecodeError:
         return JsonResponse({"error": "request body must be JSON"}, status=400)
     except BadRequest as e:
         return JsonResponse({"error": str(e)}, status=400)
 
     try:
-        series = get_weather().series(points, departure, HEATMAP_HOURS)
+        weather_source = SimulatedWeather() if body.get("simulate") is True else get_weather()
+        series = weather_source.series(points, departure, HEATMAP_HOURS)
     except WeatherError as e:
         return JsonResponse({"error": str(e)}, status=502)
 

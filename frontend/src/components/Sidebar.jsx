@@ -37,6 +37,11 @@ export default function Sidebar({ loading, error, result, selectedId, onSelect, 
               {result.origin.label.split(',').slice(0, 2).join(',')} to{' '}
               {result.destination.label.split(',').slice(0, 2).join(',')}
             </p>
+            {result.simulated && (
+              <p className="text-xs font-light text-white/40">
+                Simulated storm. This is demo weather, not a real forecast.
+              </p>
+            )}
             <p className="rounded-2xl bg-white/6 p-3 text-sm font-light text-white/70">
               <span className="font-normal text-white">
                 Route {result.recommended_id + 1} recommended.

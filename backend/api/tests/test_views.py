@@ -269,3 +269,30 @@ class BrokenSeries:
     def series(self, points, start, hours):
         raise WeatherError("Weather forecast unavailable: out of range")
 
+
+
+class SimulatedViewTests(TestCase):
+    """The simulate flag swaps in made-up weather and never calls the real service."""
+
+    post = RoutesViewTests.post
+    valid = RoutesViewTests.valid
+    use = RoutesViewTests.use
+
+    def setUp(self):
+        self.weather = FakeWeather()
+        router = FakeRouter([Route(STORMY_LINE, 52.0, 3600), Route(CALM_LINE, 55.0, 4000)])
+        self.use(get_geocoder=FakeGeocoder(), get_router=router, get_weather=self.weather)
+
+    def test_simulate_does_not_call_real_weather(self):
+        response = self.post(self.valid(simulate=True))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["simulated"])
+        self.assertEqual(self.weather.asked, [])
+
+    def test_real_weather_by_default(self):
+        self.assertFalse(self.post(self.valid()).json()["simulated"])
+
+    def test_points_carry_segment_miles(self):
+        route = self.post(self.valid()).json()["routes"][0]
+        self.assertTrue(all(p["segment_miles"] >= 0 for p in route["checkpoints"]))
+        self.assertGreater(sum(p["segment_miles"] for p in route["checkpoints"]), 0)

@@ -31,6 +31,7 @@ function App() {
         points: data.routes.flatMap((route) => route.corridor),
         departure: data.departure,
         loadLb,
+        simulate: data.simulated,
       })
       if (requestId !== latestRequest.current) return
       forecast.points.forEach((point, i) => (point.route = owners[i]))

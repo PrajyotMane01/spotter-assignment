@@ -20,6 +20,7 @@ export default function TripForm({ loading, onSubmit }) {
     destination: '',
     departure: '',
     loadLb: '',
+    simulate: false,
   })
 
   const update = (field) => (e) => setTrip({ ...trip, [field]: e.target.value })
@@ -72,6 +73,15 @@ export default function TripForm({ loading, onSubmit }) {
           />
         </Field>
       </div>
+      <label className="flex cursor-pointer items-center gap-2.5 text-xs font-light text-white/50">
+        <input
+          type="checkbox"
+          checked={trip.simulate}
+          onChange={(e) => setTrip({ ...trip, simulate: e.target.checked })}
+          className="size-3.5 accent-accent"
+        />
+        Simulate a storm (demo)
+      </label>
       <button
         type="submit"
         disabled={loading}

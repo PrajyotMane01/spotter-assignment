@@ -28,7 +28,7 @@ export default function RouteCard({ route, recommended, selected, onSelect }) {
       </div>
       <p className="mt-1 text-xs font-light text-white/40">Arrives {formatTime(route.arrival)}</p>
       <div className="mt-3">
-        <RiskBar milesByLevel={risk.miles_by_level} total={route.distance_miles} />
+        <RiskBar checkpoints={route.checkpoints} total={route.distance_miles} />
         <p className="mt-1.5 text-xs font-light text-white/50">
           {risk.no_travel_miles > 0 && `${risk.no_travel_miles} mi No Travel · `}
           {flagged > 0
