@@ -89,3 +89,42 @@ def slice_path(coords, cumulative, start, end):
     """The part of the path between two distances from the start."""
     between = coords[bisect_right(cumulative, start) : bisect_left(cumulative, end)]
     return [point_at(coords, cumulative, start), *between, point_at(coords, cumulative, end)]
+
+
+def simplify(coords, tolerance_deg):
+    """Drop points that barely change the shape of a line (Douglas-Peucker).
+
+    Keeps the first and last point, and every point that sticks out more than
+    `tolerance_deg` degrees from the straight line between the kept points on
+    either side. Used to shrink the route lines sent to the map: a 1,000 mile
+    route has tens of thousands of points, far more than a screen can show.
+    Iterative, so very long routes do not hit the recursion limit.
+    """
+    if len(coords) <= 2 or tolerance_deg <= 0:
+        return list(coords)
+    # Longitude degrees get shorter away from the equator
+    scale = cos(radians(sum(lat for _, lat in coords) / len(coords)))
+    pts = [(lng * scale, lat) for lng, lat in coords]
+
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        first, last = stack.pop()
+        (x1, y1), (x2, y2) = pts[first], pts[last]
+        dx, dy = x2 - x1, y2 - y1
+        length = sqrt(dx * dx + dy * dy)
+        far, far_distance = None, tolerance_deg
+        for i in range(first + 1, last):
+            x, y = pts[i]
+            if length == 0:
+                distance = sqrt((x - x1) ** 2 + (y - y1) ** 2)
+            else:
+                distance = abs(dy * (x - x1) - dx * (y - y1)) / length
+            if distance > far_distance:
+                far, far_distance = i, distance
+        if far is not None:
+            keep[far] = True
+            stack.append((first, far))
+            stack.append((far, last))
+    return [c for c, k in zip(coords, keep) if k]

@@ -376,3 +376,12 @@ class PickedPlaceTests(TestCase):
         for origin in ({"label": "x"}, {"lng": "a", "lat": 1}, {"lng": 500, "lat": 1}):
             with self.subTest(origin=origin):
                 self.assertEqual(self.post(origin=origin).status_code, 400)
+
+
+class LineToleranceTests(TestCase):
+    def test_short_trips_keep_detail_long_trips_simplify_more(self):
+        from api.views import LINE_TOLERANCE_MAX_DEG, LINE_TOLERANCE_MIN_DEG, _line_tolerance
+
+        self.assertEqual(_line_tolerance(5), LINE_TOLERANCE_MIN_DEG)
+        self.assertEqual(_line_tolerance(5000), LINE_TOLERANCE_MAX_DEG)
+        self.assertLess(_line_tolerance(200), _line_tolerance(800))

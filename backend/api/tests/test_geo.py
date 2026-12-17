@@ -1,6 +1,6 @@
 from django.test import SimpleTestCase
 
-from api.geo import cumulative_miles, haversine_miles, sample_checkpoints
+from api.geo import cumulative_miles, haversine_miles, sample_checkpoints, simplify
 
 # One degree of longitude on the equator
 DEG_MILES = haversine_miles((0, 0), (1, 0))
@@ -100,3 +100,41 @@ class SlicePathTests(SimpleTestCase):
         path = [(0, 0), (0.5, 0), (1, 0)]
         cum = cumulative_miles(path)
         self.assertEqual(slice_path(path, cum, 0, cum[-1]), path)
+
+
+class SimplifyTests(SimpleTestCase):
+    def test_straight_line_keeps_only_the_ends(self):
+        line = [(i * 0.01, 40.0) for i in range(100)]
+        self.assertEqual(simplify(line, 0.001), [line[0], line[-1]])
+
+    def test_keeps_a_corner(self):
+        line = [(0, 0), (0.5, 0), (1, 0), (1, 0.5), (1, 1)]
+        self.assertEqual(simplify(line, 0.01), [(0, 0), (1, 0), (1, 1)])
+
+    def test_drops_a_tiny_wiggle_but_keeps_a_big_one(self):
+        small = [(0, 40), (0.5, 40.0001), (1, 40)]
+        big = [(0, 40), (0.5, 40.2), (1, 40)]
+        self.assertEqual(simplify(small, 0.001), [(0, 40), (1, 40)])
+        self.assertEqual(simplify(big, 0.001), big)
+
+    def test_ends_always_kept_and_order_preserved(self):
+        line = [(i * 0.001, 40 + (i % 7) * 0.0002) for i in range(500)]
+        out = simplify(line, 0.0005)
+        self.assertEqual((out[0], out[-1]), (line[0], line[-1]))
+        self.assertEqual(out, sorted(out))  # still west to east
+        self.assertLess(len(out), len(line))
+
+    def test_short_lines_and_zero_tolerance_unchanged(self):
+        self.assertEqual(simplify([(0, 0)], 0.1), [(0, 0)])
+        self.assertEqual(simplify([(0, 0), (1, 1)], 0.1), [(0, 0), (1, 1)])
+        line = [(0, 0), (0.5, 0.0001), (1, 0)]
+        self.assertEqual(simplify(line, 0), line)
+
+    def test_closed_loop_and_repeated_points_do_not_crash(self):
+        loop = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+        self.assertGreaterEqual(len(simplify(loop, 0.01)), 3)
+        self.assertEqual(simplify([(1, 1)] * 5, 0.01), [(1, 1), (1, 1)])
+
+    def test_very_long_line_does_not_hit_recursion_limit(self):
+        line = [(i * 0.0001, 40 + (0.001 if i % 2 else 0)) for i in range(20000)]
+        self.assertGreater(len(simplify(line, 0.0005)), 2)

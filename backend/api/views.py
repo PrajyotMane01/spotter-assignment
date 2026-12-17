@@ -7,7 +7,7 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from .geo import ALLOWED_INTERVALS_MILES, cumulative_miles, sample_checkpoints, slice_path
+from .geo import ALLOWED_INTERVALS_MILES, cumulative_miles, sample_checkpoints, simplify, slice_path
 from .recommend import explain, rank_routes, summarize_route
 from .risk import classify_checkpoint, risk_score
 from .routing.base import RoutingError
@@ -38,6 +38,11 @@ CORRIDOR_MAX_POINTS_PER_ROUTE = 120
 HEATMAP_HOURS = 48
 MAX_HEATMAP_POINTS = 1500
 MAX_ETA_OFFSET_S = 7 * 24 * 3600
+# Route lines sent to the map are simplified. Short trips get zoomed in close, so
+# they keep more detail: about 17 m of the real road for a short trip, growing to
+# about 110 m for a 1,000 mile one, where the screen cannot show the difference.
+LINE_TOLERANCE_MIN_DEG = 0.00015
+LINE_TOLERANCE_MAX_DEG = 0.001
 
 
 class BadRequest(Exception):
@@ -94,6 +99,11 @@ def _parse_trip(body):
         raise BadRequest(f"interval_miles must be one of {list(ALLOWED_INTERVALS_MILES)}")
 
     return origin, destination, departure, load_lb, interval
+
+
+def _line_tolerance(route_miles):
+    scaled = LINE_TOLERANCE_MAX_DEG * route_miles / 1000
+    return min(LINE_TOLERANCE_MAX_DEG, max(LINE_TOLERANCE_MIN_DEG, scaled))
 
 
 def _corridor_spacing(longest_route_miles):
@@ -198,7 +208,10 @@ def routes(request):
             )
             segments.append((level, c.segment_miles))
             if c.segment_miles > 0:
-                path = slice_path(route.coords, cumulative, c.start_mile, c.end_mile)
+                path = simplify(
+                    slice_path(route.coords, cumulative, c.start_mile, c.end_mile),
+                    _line_tolerance(route.distance_miles),
+                )
                 risk_segments.append(
                     {
                         "level": int(level),
