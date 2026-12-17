@@ -18,7 +18,8 @@ export default function TripForm({ loading, onSubmit }) {
   const [trip, setTrip] = useState({
     origin: '',
     destination: '',
-    departure: '',
+    date: '',
+    time: '',
     loadLb: '',
     simulate: false,
   })
@@ -27,7 +28,8 @@ export default function TripForm({ loading, onSubmit }) {
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    onSubmit({ ...trip, loadLb: Number(trip.loadLb) })
+    const { date, time, ...rest } = trip
+    onSubmit({ ...rest, departure: `${date}T${time}`, loadLb: Number(trip.loadLb) })
   }
 
   return (
@@ -51,28 +53,37 @@ export default function TripForm({ loading, onSubmit }) {
         />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Departure">
+        <Field label="Date">
           <input
             required
-            type="datetime-local"
+            type="date"
             className={fieldClass}
-            value={trip.departure}
-            onChange={update('departure')}
+            value={trip.date}
+            onChange={update('date')}
           />
         </Field>
-        <Field label="Load (lb)">
+        <Field label="Time">
           <input
             required
-            type="number"
-            min="0"
-            step="100"
+            type="time"
             className={fieldClass}
-            placeholder="42000"
-            value={trip.loadLb}
-            onChange={update('loadLb')}
+            value={trip.time}
+            onChange={update('time')}
           />
         </Field>
       </div>
+      <Field label="Load (lb)">
+        <input
+          required
+          type="number"
+          min="0"
+          step="100"
+          className={fieldClass}
+          placeholder="42000"
+          value={trip.loadLb}
+          onChange={update('loadLb')}
+        />
+      </Field>
       <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 transition hover:bg-white/8 select-none">
         <span>
           <span className="block text-sm font-light text-white">Simulate a storm</span>
