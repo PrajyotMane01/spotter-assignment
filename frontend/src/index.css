@@ -1,1 +1,36 @@
 @import "tailwindcss";
+@import "@fontsource-variable/outfit";
+
+@theme {
+  --font-sans: "Outfit Variable", system-ui, sans-serif;
+
+  --color-ink: #07090a;
+  --color-accent: #f59e0b;
+
+  --color-risk-low: #4ade80;
+  --color-risk-moderate: #facc15;
+  --color-risk-high: #fb923c;
+  --color-risk-severe: #ef4444;
+  --color-risk-no-travel: #c026d3;
+}
+
+@utility glass {
+  background: rgba(18, 22, 22, 0.6);
+  backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ink);
+  color: #e8ecec;
+  font-family: var(--font-sans);
+  color-scheme: dark;
+}

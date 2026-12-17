@@ -1,22 +1,24 @@
-import { useEffect, useState } from 'react'
-
-const API_URL = import.meta.env.VITE_API_URL
+import { useState } from 'react'
+import ForecastSlider from './components/ForecastSlider'
+import MapView from './components/MapView'
+import RiskLegend from './components/RiskLegend'
+import Sidebar from './components/Sidebar'
 
 function App() {
-  const [status, setStatus] = useState('checking...')
-
-  useEffect(() => {
-    fetch(`${API_URL}/api/health`)
-      .then((res) => res.json())
-      .then((data) => setStatus(data.status))
-      .catch(() => setStatus('unreachable'))
-  }, [])
+  const [trip, setTrip] = useState(null)
+  const [forecastHour, setForecastHour] = useState(0)
 
   return (
-    <main className="p-8">
-      <h1 className="text-2xl font-bold">Weather-Aware Truck Routing</h1>
-      <p className="mt-2 text-gray-600">Backend status: {status}</p>
-    </main>
+    <div className="relative h-full overflow-hidden">
+      <MapView />
+      <Sidebar trip={trip} onSubmit={setTrip} />
+      <div className="absolute top-4 right-4 z-10">
+        <RiskLegend />
+      </div>
+      <div className="absolute bottom-6 left-[calc(396px+(100%-396px)/2)] z-10 -translate-x-1/2">
+        <ForecastSlider hour={forecastHour} onChange={setForecastHour} />
+      </div>
+    </div>
   )
 }
 
