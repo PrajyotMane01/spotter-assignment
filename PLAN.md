@@ -77,6 +77,10 @@ Notes:
 - **No Travel first.** The brief ranks by Severe miles, High miles, average risk, then time. We rank by No Travel miles before all of these, so a route with impassable stretches never beats one without, even if it has fewer Severe miles.
 - **Average risk** is weighted by miles, using levels 0 (Low) to 4 (No Travel).
 - **Segments.** Each checkpoint stands for the stretch of road halfway to its neighbours, so segment miles tile the route and "Severe miles" is a real distance.
+- **Wind basis.** Risk uses sustained 10 m wind (`wind_speed_10m`). Gusts are returned and shown in the checkpoint popup but are not used for risk, since the brief's thresholds read as sustained speeds and NWS warning criteria treat gusts separately. Switching is a one-line change in `api/weather.py`.
+- **Rain** is Open-Meteo `rain + showers`; **snow** is `snowfall` in inches per hour (confirmed available on the main forecast endpoint). Requests use `wind_speed_unit=mph` and `precipitation_unit=inch`. Hourly values are totals for the preceding hour, so they are used directly as in/hr.
+- **Forecast matching.** Each checkpoint uses the forecast hour nearest to its ETA (UTC). Open-Meteo serves about 15 days ahead; trips outside that window return a clear error instead of guessed weather.
+- **Segments.** The response splits each route into risk-colored segments (one per checkpoint) so the map can color the line itself.
 - **ETA** assumes constant speed over a route (duration spread evenly by distance). This can be refined with per-step durations from the routing API.
 
 ## Milestones

@@ -6,10 +6,13 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .geo import ALLOWED_INTERVALS_MILES, sample_checkpoints
+from .geo import ALLOWED_INTERVALS_MILES, cumulative_miles, sample_checkpoints, slice_path
+from .recommend import explain, rank_routes, summarize_route
+from .risk import classify_checkpoint
 from .routing.base import RoutingError
 from .routing.geocode import HereGeocoder
 from .routing.here import HereRouter
+from .weather import OpenMeteo, WeatherError
 
 
 def health(request):
@@ -22,6 +25,10 @@ def get_geocoder():
 
 def get_router():
     return HereRouter(settings.HERE_API_KEY)
+
+
+def get_weather():
+    return OpenMeteo()
 
 
 class BadRequest(Exception):
@@ -59,7 +66,7 @@ def _parse_trip(body):
 @csrf_exempt
 @require_POST
 def routes(request):
-    """Truck routes with checkpoints (weather risk is added in a later step)."""
+    """Truck routes with weather risk at each checkpoint, ranked best first."""
     try:
         body = json.loads(request.body or b"{}")
         origin_q, destination_q, departure, load_lb, interval = _parse_trip(body)
@@ -81,28 +88,76 @@ def routes(request):
     except RoutingError as e:
         return JsonResponse({"error": str(e)}, status=502)
 
-    result = []
-    for i, route in enumerate(found):
-        checkpoints = sample_checkpoints(route.coords, route.duration_s, interval)
-        result.append(
+    sampled = [sample_checkpoints(r.coords, r.duration_s, interval) for r in found]
+    asked = [
+        (c.lng, c.lat, departure + timedelta(seconds=c.eta_offset_s))
+        for checkpoints in sampled
+        for c in checkpoints
+    ]
+    try:
+        forecast = iter(get_weather().forecast(asked))
+    except WeatherError as e:
+        return JsonResponse({"error": str(e)}, status=502)
+
+    built, summaries = [], []
+    for i, (route, checkpoints) in enumerate(zip(found, sampled)):
+        cumulative = cumulative_miles(route.coords)
+        points, segments, risk_segments = [], [], []
+        for c in checkpoints:
+            weather = next(forecast)
+            level = classify_checkpoint(
+                weather.wind_mph, weather.rain_in_hr, weather.snow_in_hr, load_lb
+            )
+            eta = departure + timedelta(seconds=c.eta_offset_s)
+            points.append(
+                {
+                    "lng": round(c.lng, 5),
+                    "lat": round(c.lat, 5),
+                    "mile": round(c.mile, 1),
+                    "eta": eta.isoformat(),
+                    "wind_mph": round(weather.wind_mph, 1),
+                    "gust_mph": round(weather.gust_mph, 1),
+                    "rain_in_hr": round(weather.rain_in_hr, 2),
+                    "snow_in_hr": round(weather.snow_in_hr, 2),
+                    "risk": {"level": int(level), "label": level.label},
+                }
+            )
+            segments.append((level, c.segment_miles))
+            if c.segment_miles > 0:
+                path = slice_path(route.coords, cumulative, c.start_mile, c.end_mile)
+                risk_segments.append(
+                    {
+                        "level": int(level),
+                        "coords": [[round(lng, 5), round(lat, 5)] for lng, lat in path],
+                    }
+                )
+
+        summary = summarize_route(segments, route.duration_s)
+        summaries.append(summary)
+        built.append(
             {
                 "id": i,
                 "distance_miles": round(route.distance_miles, 1),
                 "duration_s": round(route.duration_s),
                 "arrival": (departure + timedelta(seconds=route.duration_s)).isoformat(),
-                "geometry": [[round(lng, 5), round(lat, 5)] for lng, lat in route.coords],
-                "checkpoints": [
-                    {
-                        "lng": c.lng,
-                        "lat": c.lat,
-                        "mile": round(c.mile, 1),
-                        "eta": (departure + timedelta(seconds=c.eta_offset_s)).isoformat(),
-                        "segment_miles": round(c.segment_miles, 2),
-                    }
-                    for c in checkpoints
-                ],
+                "segments": risk_segments,
+                "checkpoints": points,
+                "risk": {
+                    "avg": round(summary.avg_risk, 2),
+                    "no_travel_miles": round(summary.no_travel_miles, 1),
+                    "severe_miles": round(summary.severe_miles, 1),
+                    "high_miles": round(summary.high_miles, 1),
+                    "miles_by_level": {k: round(v, 1) for k, v in summary.miles_by_level.items()},
+                },
             }
         )
+
+    order = rank_routes(summaries)
+    reason = explain(summaries[order[0]], summaries[order[1]] if len(order) > 1 else None)
+    result = []
+    for rank, index in enumerate(order):
+        built[index]["rank"] = rank
+        result.append(built[index])
 
     return JsonResponse(
         {
@@ -110,6 +165,8 @@ def routes(request):
             "destination": {"label": d_label, "lng": d_lng, "lat": d_lat},
             "departure": departure.isoformat(),
             "interval_miles": interval,
+            "recommended_id": result[0]["id"],
+            "recommendation_reason": reason,
             "routes": result,
         }
     )

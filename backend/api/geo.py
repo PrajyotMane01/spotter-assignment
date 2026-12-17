@@ -4,7 +4,7 @@ Pure geometry: no I/O. Coordinates are (lng, lat) pairs, the order used by
 GeoJSON and most routing APIs.
 """
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from math import asin, cos, radians, sin, sqrt
 
@@ -18,7 +18,12 @@ class Checkpoint:
     lat: float
     mile: float  # distance from the origin along the route
     eta_offset_s: float  # seconds after departure
-    segment_miles: float  # stretch of road this checkpoint stands for
+    start_mile: float  # the stretch of road this checkpoint stands for
+    end_mile: float
+
+    @property
+    def segment_miles(self):
+        return self.end_mile - self.start_mile
 
 
 def haversine_miles(a, b):
@@ -35,7 +40,7 @@ def cumulative_miles(coords):
     return cumulative
 
 
-def _point_at(coords, cumulative, mile):
+def point_at(coords, cumulative, mile):
     """Interpolate the position `mile` miles along the path."""
     if mile >= cumulative[-1]:
         return coords[-1]
@@ -74,7 +79,13 @@ def sample_checkpoints(coords, duration_s, interval_miles):
     for i, mile in enumerate(marks):
         left = 0.0 if i == 0 else (marks[i - 1] + mile) / 2
         right = total if i == len(marks) - 1 else (mile + marks[i + 1]) / 2
-        lng, lat = _point_at(coords, cumulative, mile)
+        lng, lat = point_at(coords, cumulative, mile)
         eta = duration_s * mile / total if total else 0.0
-        checkpoints.append(Checkpoint(lng, lat, mile, eta, right - left))
+        checkpoints.append(Checkpoint(lng, lat, mile, eta, left, right))
     return checkpoints
+
+
+def slice_path(coords, cumulative, start, end):
+    """The part of the path between two distances from the start."""
+    between = coords[bisect_right(cumulative, start) : bisect_left(cumulative, end)]
+    return [point_at(coords, cumulative, start), *between, point_at(coords, cumulative, end)]

@@ -21,7 +21,7 @@ function App() {
       const data = await fetchRoutes(trip)
       if (requestId !== latestRequest.current) return
       setResult(data)
-      setSelectedId(data.routes[0]?.id ?? null)
+      setSelectedId(data.recommended_id)
     } catch (e) {
       if (requestId !== latestRequest.current) return
       setError(e instanceof TypeError ? 'Cannot reach the server. Is the backend running?' : e.message)

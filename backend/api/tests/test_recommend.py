@@ -63,3 +63,24 @@ class RankTests(SimpleTestCase):
     def test_ties_keep_input_order(self):
         a = route([(L, 100)])
         self.assertEqual(rank_routes([a, a, a]), [0, 1, 2])
+
+
+class ExplainTests(SimpleTestCase):
+    def test_reason_names_first_deciding_criterion(self):
+        from api.recommend import explain
+
+        cases = [
+            (route([(L, 100)]), route([(N, 5), (L, 95)]), "No Travel"),
+            (route([(L, 100)]), route([(S, 5), (L, 95)]), "Severe"),
+            (route([(L, 100)]), route([(H, 5), (L, 95)]), "High-risk"),
+            (route([(L, 100)]), route([(M, 5), (L, 95)]), "average risk"),
+            (route([(L, 100)], 3000), route([(L, 100)], 3600), "10 min faster"),
+        ]
+        for best, other, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertIn(expected, explain(best, other))
+
+    def test_single_route(self):
+        from api.recommend import explain
+
+        self.assertIn("Only one", explain(route([(L, 10)]), None))

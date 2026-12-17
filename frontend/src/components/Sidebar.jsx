@@ -37,11 +37,17 @@ export default function Sidebar({ loading, error, result, selectedId, onSelect, 
               {result.origin.label.split(',').slice(0, 2).join(',')} to{' '}
               {result.destination.label.split(',').slice(0, 2).join(',')}
             </p>
-            {result.routes.map((route, i) => (
+            <p className="rounded-2xl bg-white/6 p-3 text-sm font-light text-white/70">
+              <span className="font-normal text-white">
+                Route {result.recommended_id + 1} recommended.
+              </span>{' '}
+              {result.recommendation_reason}
+            </p>
+            {result.routes.map((route) => (
               <RouteCard
                 key={route.id}
                 route={route}
-                index={i}
+                recommended={route.id === result.recommended_id}
                 selected={route.id === selectedId}
                 onSelect={onSelect}
               />

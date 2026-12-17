@@ -39,3 +39,54 @@ body {
 .mapboxgl-map .mapboxgl-ctrl-bottom-left {
   left: 412px;
 }
+
+/* Checkpoint popups */
+.mapboxgl-map .mapboxgl-popup-content {
+  background: rgba(18, 22, 22, 0.88);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  color: #e8ecec;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 300;
+  padding: 12px 14px;
+}
+
+.mapboxgl-map .mapboxgl-popup-anchor-top .mapboxgl-popup-tip,
+.mapboxgl-map .mapboxgl-popup-anchor-top-left .mapboxgl-popup-tip,
+.mapboxgl-map .mapboxgl-popup-anchor-top-right .mapboxgl-popup-tip {
+  border-bottom-color: rgba(18, 22, 22, 0.88);
+}
+.mapboxgl-map .mapboxgl-popup-anchor-bottom .mapboxgl-popup-tip,
+.mapboxgl-map .mapboxgl-popup-anchor-bottom-left .mapboxgl-popup-tip,
+.mapboxgl-map .mapboxgl-popup-anchor-bottom-right .mapboxgl-popup-tip {
+  border-top-color: rgba(18, 22, 22, 0.88);
+}
+.mapboxgl-map .mapboxgl-popup-anchor-left .mapboxgl-popup-tip {
+  border-right-color: rgba(18, 22, 22, 0.88);
+}
+.mapboxgl-map .mapboxgl-popup-anchor-right .mapboxgl-popup-tip {
+  border-left-color: rgba(18, 22, 22, 0.88);
+}
+
+.popup-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-weight: 400;
+}
+
+.popup-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.popup-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: rgba(232, 236, 236, 0.7);
+}

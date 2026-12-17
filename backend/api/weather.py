@@ -1,0 +1,104 @@
+"""Hourly weather from Open-Meteo (https://open-meteo.com), no API key."""
+
+import json
+import urllib.error
+import urllib.parse
+from dataclasses import dataclass
+from datetime import timedelta, timezone
+
+from .routing.here import _http_get_json
+
+URL = "https://api.open-meteo.com/v1/forecast"
+HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall"
+CHUNK = 100  # locations per request, keeps the URL short
+GRID = 2  # decimal places: points closer than about 1 km share a forecast
+
+
+class WeatherError(Exception):
+    """The forecast could not be fetched."""
+
+
+@dataclass(frozen=True)
+class Weather:
+    wind_mph: float  # sustained wind, used for risk
+    gust_mph: float  # shown to the driver, not used for risk
+    rain_in_hr: float
+    snow_in_hr: float
+
+
+def _hour_key(when):
+    """ISO hour string Open-Meteo uses, rounded to the nearest hour, in UTC."""
+    when = when.astimezone(timezone.utc) + timedelta(minutes=30)
+    return when.strftime("%Y-%m-%dT%H:00")
+
+
+class OpenMeteo:
+    def __init__(self, fetch=_http_get_json):
+        self._fetch = fetch
+
+    def forecast(self, requests):
+        """Weather for each (lng, lat, datetime) in `requests`, in order.
+
+        Datetimes must be timezone-aware. Each is matched to the nearest
+        forecast hour.
+        """
+        if not requests:
+            return []
+        keys = [(round(lng, GRID), round(lat, GRID), _hour_key(when)) for lng, lat, when in requests]
+        places = sorted({(lng, lat) for lng, lat, _ in keys})
+        days = sorted({hour[:10] for _, _, hour in keys})
+
+        by_place = {}
+        for i in range(0, len(places), CHUNK):
+            chunk = places[i : i + CHUNK]
+            for place, hourly in zip(chunk, self._hourly(chunk, days[0], days[-1])):
+                by_place[place] = hourly
+
+        return [self._at(by_place[(lng, lat)], hour) for lng, lat, hour in keys]
+
+    def _hourly(self, places, start_date, end_date):
+        params = {
+            "latitude": ",".join(str(lat) for _, lat in places),
+            "longitude": ",".join(str(lng) for lng, _ in places),
+            "hourly": HOURLY,
+            "wind_speed_unit": "mph",
+            "precipitation_unit": "inch",
+            "timezone": "UTC",
+            "start_date": start_date,
+            "end_date": end_date,
+        }
+        try:
+            data = self._fetch(f"{URL}?{urllib.parse.urlencode(params)}")
+        except urllib.error.HTTPError as e:
+            raise WeatherError(self._reason(e)) from None
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            raise WeatherError("The weather service is unreachable") from None
+        results = data if isinstance(data, list) else [data]
+        if len(results) != len(places):
+            raise WeatherError("The weather service returned an unexpected response")
+        return [result["hourly"] for result in results]
+
+    @staticmethod
+    def _reason(error):
+        try:
+            reason = json.load(error)["reason"]
+        except Exception:
+            return f"Weather forecast failed (HTTP {error.code})"
+        return f"Weather forecast unavailable: {reason}"
+
+    @staticmethod
+    def _at(hourly, hour):
+        try:
+            i = hourly["time"].index(hour)
+            values = {name: hourly[name][i] for name in HOURLY.split(",")}
+        except (ValueError, KeyError, IndexError):
+            raise WeatherError(f"No forecast available for {hour} UTC") from None
+        if any(v is None for v in values.values()):
+            raise WeatherError(f"No forecast available for {hour} UTC")
+        return Weather(
+            wind_mph=values["wind_speed_10m"],
+            gust_mph=values["wind_gusts_10m"],
+            # Showers are rain too. Snowfall is already in inches of snow.
+            rain_in_hr=values["rain"] + values["showers"],
+            snow_in_hr=values["snowfall"],
+        )

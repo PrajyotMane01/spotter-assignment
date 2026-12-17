@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
+import { formatTime } from '../format'
+import { RISK_COLOR_EXPRESSION, RISK_LEVELS } from '../risk'
 
 const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 
@@ -14,11 +16,13 @@ const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 function routeCollection(routes, selectedId) {
   return {
     type: 'FeatureCollection',
-    features: routes.map((route) => ({
-      type: 'Feature',
-      properties: { id: route.id, selected: route.id === selectedId },
-      geometry: { type: 'LineString', coordinates: route.geometry },
-    })),
+    features: routes.flatMap((route) =>
+      route.segments.map((segment) => ({
+        type: 'Feature',
+        properties: { id: route.id, selected: route.id === selectedId, level: segment.level },
+        geometry: { type: 'LineString', coordinates: segment.coords },
+      })),
+    ),
   }
 }
 
@@ -27,7 +31,15 @@ function checkpointCollection(route) {
     type: 'FeatureCollection',
     features: (route?.checkpoints ?? []).map((c) => ({
       type: 'Feature',
-      properties: { mile: c.mile },
+      properties: {
+        level: c.risk.level,
+        mile: c.mile,
+        eta: c.eta,
+        wind: c.wind_mph,
+        gust: c.gust_mph,
+        rain: c.rain_in_hr,
+        snow: c.snow_in_hr,
+      },
       geometry: { type: 'Point', coordinates: [c.lng, c.lat] },
     })),
   }
@@ -49,6 +61,35 @@ function endpointCollection(result) {
   }
 }
 
+function popupContent(p) {
+  const level = RISK_LEVELS[p.level]
+  const root = document.createElement('div')
+  const row = (label, value) => {
+    const line = document.createElement('div')
+    line.className = 'popup-row'
+    const l = document.createElement('span')
+    l.textContent = label
+    const v = document.createElement('span')
+    v.textContent = value
+    line.append(l, v)
+    return line
+  }
+  const title = document.createElement('div')
+  title.className = 'popup-title'
+  const dot = document.createElement('span')
+  dot.className = 'popup-dot'
+  dot.style.backgroundColor = level.color
+  title.append(dot, `${level.label} · mile ${p.mile}`)
+  root.append(
+    title,
+    row('ETA', formatTime(p.eta)),
+    row('Wind', `${p.wind} mph (gusts ${p.gust})`),
+    row('Rain', `${p.rain} in/hr`),
+    row('Snow', `${p.snow} in/hr`),
+  )
+  return root
+}
+
 function addLayers(map) {
   map.addSource('routes', { type: 'geojson', data: EMPTY })
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
@@ -67,15 +108,15 @@ function addLayers(map) {
     source: 'routes',
     filter: ['get', 'selected'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#ffffff', 'line-width': 5 },
+    paint: { 'line-color': RISK_COLOR_EXPRESSION, 'line-width': 5 },
   })
   map.addLayer({
     id: 'checkpoints',
     type: 'circle',
     source: 'checkpoints',
     paint: {
-      'circle-radius': 5,
-      'circle-color': '#ffffff',
+      'circle-radius': 6,
+      'circle-color': RISK_COLOR_EXPRESSION,
       'circle-stroke-color': '#0b0f0e',
       'circle-stroke-width': 2,
     },
@@ -144,7 +185,9 @@ export default function MapView({ result, selectedId }) {
     if (!fit) return
     if (!result) return
     const bounds = new mapboxgl.LngLatBounds()
-    routes.forEach((route) => route.geometry.forEach((point) => bounds.extend(point)))
+    routes.forEach((route) =>
+      route.segments.forEach((segment) => segment.coords.forEach((point) => bounds.extend(point))),
+    )
     map.fitBounds(bounds, { padding: FIT_PADDING, duration: 800 })
   }
 
@@ -163,6 +206,15 @@ export default function MapView({ result, selectedId }) {
     map.addControl(new mapboxgl.AttributionControl({ compact: true }), 'bottom-left')
     map.on('load', () => {
       addLayers(map)
+      map.on('click', 'checkpoints', (e) => {
+        const feature = e.features[0]
+        new mapboxgl.Popup({ offset: 12, closeButton: false, maxWidth: '260px' })
+          .setLngLat(feature.geometry.coordinates)
+          .setDOMContent(popupContent(feature.properties))
+          .addTo(map)
+      })
+      map.on('mouseenter', 'checkpoints', () => (map.getCanvas().style.cursor = 'pointer'))
+      map.on('mouseleave', 'checkpoints', () => (map.getCanvas().style.cursor = ''))
       readyRef.current = true
       sync(true)
     })

@@ -79,3 +79,24 @@ class SampleCheckpointTests(SimpleTestCase):
         cps = sample_checkpoints([(0, 0), (0, 0)], 0, 10)
         self.assertEqual(len(cps), 1)
         self.assertEqual(cps[0].segment_miles, 0)
+
+
+class SlicePathTests(SimpleTestCase):
+    def test_slice_between_vertices(self):
+        from api.geo import slice_path
+
+        path = [(0, 0), (0.5, 0), (1, 0)]
+        cum = cumulative_miles(path)
+        part = slice_path(path, cum, cum[1] / 2, cum[1] + 10)
+        self.assertEqual(part[1], (0.5, 0))  # keeps the vertex in between
+        self.assertAlmostEqual(part[0][0], 0.25, places=4)
+        self.assertAlmostEqual(
+            cumulative_miles(part)[-1], cum[1] / 2 + 10, places=4
+        )
+
+    def test_full_slice_matches_path(self):
+        from api.geo import slice_path
+
+        path = [(0, 0), (0.5, 0), (1, 0)]
+        cum = cumulative_miles(path)
+        self.assertEqual(slice_path(path, cum, 0, cum[-1]), path)
