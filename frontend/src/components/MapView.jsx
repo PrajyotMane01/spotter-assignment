@@ -3,6 +3,7 @@ import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { formatTime } from '../format'
 import { RISK_COLOR_EXPRESSION, RISK_LEVELS } from '../risk'
+import { EMPTY_GRADIENT, pointProgress, ribbonGradient, routePath } from '../ribbon'
 
 const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 
@@ -11,68 +12,6 @@ const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
 const EMPTY = { type: 'FeatureCollection', features: [] }
 // Leave room for the sidebar when fitting routes
-// Heatmap kernel radius is about twice the sample spacing, so neighbouring points
-// blend into a band. It is converted to pixels at each zoom so the band keeps its
-// real-world width.
-const MILES_TO_M = 1609.344
-const HEAT_RADIUS_PER_SPACING = 1.9
-const HEAT_RADIUS_MAX_PX = 220
-const HEAT_ZOOMS = [3, 5, 7, 9, 11, 13]
-
-function heatRadius(spacingMiles) {
-  const radiusM = spacingMiles * MILES_TO_M * HEAT_RADIUS_PER_SPACING
-  return [
-    'interpolate',
-    ['linear'],
-    ['zoom'],
-    ...HEAT_ZOOMS.flatMap((zoom) => [
-      zoom,
-      Math.min(radiusM / ((78271.5 * Math.cos((40 * Math.PI) / 180)) / 2 ** zoom), HEAT_RADIUS_MAX_PX),
-    ]),
-  ]
-}
-const DEFAULT_SPACING_MILES = 10
-
-// Same colors as the risk levels. Weight is score / 4, so each risk band covers a
-// quarter of the 0-1 range: Low 0-0.25, Moderate 0.25-0.5, High 0.5-0.75, Severe
-// 0.75-1. With the intensity below, density tracks weight along a single route.
-const heatColor = [
-  'interpolate',
-  ['linear'],
-  ['heatmap-density'],
-  0, 'rgba(74, 222, 128, 0)',
-  0.03, 'rgba(74, 222, 128, 0.3)',
-  0.15, 'rgba(74, 222, 128, 0.7)',
-  0.3, 'rgba(74, 222, 128, 0.75)',
-  0.375, 'rgba(217, 223, 222, 0.8)',
-  0.5, 'rgba(217, 223, 222, 0.8)',
-  0.625, 'rgba(251, 146, 60, 0.85)',
-  0.75, 'rgba(251, 146, 60, 0.88)',
-  0.875, 'rgba(239, 68, 68, 0.9)',
-  1, 'rgba(192, 38, 211, 0.95)',
-]
-
-// The heatmap is drawn for the selected route only
-const routeFilter = (selectedId) => ['==', ['get', 'route'], selectedId ?? -1]
-
-function heatWeight(hour, maxScore) {
-  return ['/', ['coalesce', ['get', `h${hour}`], 0], maxScore]
-}
-
-function heatCollection(heatmap) {
-  return {
-    type: 'FeatureCollection',
-    features: (heatmap?.points ?? []).map((point) => ({
-      type: 'Feature',
-      properties: {
-        route: point.route,
-        ...Object.fromEntries(point.scores.map((score, hour) => [`h${hour}`, score])),
-      },
-      geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
-    })),
-  }
-}
-
 const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 
 function routeCollection(routes, selectedId) {
@@ -156,21 +95,15 @@ function addLayers(map) {
   map.addSource('routes', { type: 'geojson', data: EMPTY })
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
   map.addSource('endpoints', { type: 'geojson', data: EMPTY })
-  map.addSource('weather', { type: 'geojson', data: EMPTY })
-  // Under the routes, so the route lines stay readable. Only the selected route
-  // gets a heatmap; the other routes stay plain dashed lines.
+  map.addSource('ribbon', { type: 'geojson', data: EMPTY, lineMetrics: true })
+  // Soft glow under the route lines. Only the selected route gets the forecast
+  // ribbon; the other routes stay plain dashed lines.
   map.addLayer({
-    id: 'weather-heat',
-    type: 'heatmap',
-    source: 'weather',
-    filter: routeFilter(null),
-    paint: {
-      'heatmap-weight': heatWeight(0, 4),
-      'heatmap-radius': heatRadius(DEFAULT_SPACING_MILES),
-      'heatmap-intensity': 1.25,
-      'heatmap-color': heatColor,
-      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 13, 0.4],
-    },
+    id: 'ribbon-glow',
+    type: 'line',
+    source: 'ribbon',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-width': 26, 'line-blur': 20, 'line-opacity': 0.5, 'line-gradient': EMPTY_GRADIENT },
   })
   map.addLayer({
     id: 'routes-alt',
@@ -187,6 +120,14 @@ function addLayers(map) {
     filter: ['get', 'selected'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-color': RISK_COLOR_EXPRESSION, 'line-width': 5 },
+  })
+  // The forecast for the chosen departure hour, drawn over the risk line
+  map.addLayer({
+    id: 'ribbon',
+    type: 'line',
+    source: 'ribbon',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-width': 7, 'line-gradient': EMPTY_GRADIENT },
   })
   map.addLayer({
     id: 'checkpoints',
@@ -261,7 +202,6 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     map.getSource('routes').setData(routeCollection(routes, selectedId))
     map.getSource('checkpoints').setData(checkpointCollection(routes.find((r) => r.id === selectedId)))
     map.getSource('endpoints').setData(endpointCollection(result))
-    map.setFilter('weather-heat', routeFilter(selectedId))
 
     if (!fit) return
     if (!result) return
@@ -270,6 +210,38 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
       route.segments.forEach((segment) => segment.coords.forEach((point) => bounds.extend(point))),
     )
     map.fitBounds(bounds, { padding: FIT_PADDING, duration: 800 })
+  }
+
+  // The ribbon's shape and sample positions only change with the route or the
+  // forecast data; the slider only swaps the gradient colors.
+  const ribbon = useRef(null)
+  const paintRibbon = () => {
+    const map = mapRef.current
+    if (!map || !readyRef.current || !ribbon.current) return
+    const { progress, points } = ribbon.current
+    const gradient = ribbonGradient(progress, points, latest.current.forecastHour)
+    map.setPaintProperty('ribbon', 'line-gradient', gradient)
+    map.setPaintProperty('ribbon-glow', 'line-gradient', gradient)
+  }
+  const syncRibbon = () => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    const { result, selectedId, heatmap } = latest.current
+    const route = result?.routes.find((r) => r.id === selectedId)
+    const points = (heatmap?.points ?? []).filter((p) => p.route === selectedId)
+    if (!route || points.length < 2) {
+      ribbon.current = null
+      map.getSource('ribbon').setData(EMPTY)
+      return
+    }
+    const path = routePath(route)
+    ribbon.current = { progress: pointProgress(path, points), points }
+    map.getSource('ribbon').setData({
+      type: 'Feature',
+      properties: {},
+      geometry: { type: 'LineString', coordinates: path },
+    })
+    paintRibbon()
   }
 
   useEffect(() => {
@@ -299,7 +271,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
       map.on('mouseleave', 'checkpoints', () => (map.getCanvas().style.cursor = ''))
       readyRef.current = true
       sync(true)
-      map.getSource('weather').setData(heatCollection(latest.current.heatmap))
+      syncRibbon()
       map.setLayoutProperty('checkpoints', 'visibility', latest.current.showCheckpoints ? 'visible' : 'none')
     })
     return () => {
@@ -316,13 +288,8 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
 
   // New results: redraw and fit the view
   useEffect(() => sync(true), [result])
-  // New forecast data
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !readyRef.current) return
-    map.getSource('weather').setData(heatCollection(heatmap))
-    map.setPaintProperty('weather-heat', 'heatmap-radius', heatRadius(heatmap?.spacing_miles ?? DEFAULT_SPACING_MILES))
-  }, [heatmap])
+  // New forecast data, or another route chosen
+  useEffect(() => syncRibbon(), [heatmap, selectedId, result])
   // Checkpoints are off until the toggle is switched on
   useEffect(() => {
     const map = mapRef.current
@@ -330,13 +297,8 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     map.setLayoutProperty('checkpoints', 'visibility', showCheckpoints ? 'visible' : 'none')
     if (!showCheckpoints) popupRef.current?.remove()
   }, [showCheckpoints])
-  // Slider moved: only the weight expression changes, so this stays cheap
-  const maxScore = heatmap?.max_score ?? 4
-  useEffect(() => {
-    const map = mapRef.current
-    if (!map || !readyRef.current) return
-    map.setPaintProperty('weather-heat', 'heatmap-weight', heatWeight(forecastHour, maxScore))
-  }, [forecastHour, maxScore])
+  // Slider moved: only the gradient colors change, so this stays cheap
+  useEffect(() => paintRibbon(), [forecastHour])
   // Selecting another route: redraw only
   useEffect(() => sync(false), [selectedId])
 
