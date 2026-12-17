@@ -12,6 +12,14 @@ const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
 const EMPTY = { type: 'FeatureCollection', features: [] }
 // Leave room for the sidebar when fitting routes
+// Widest first, so the core sits on top. Widths are pixels at zoom 9.
+const SMUDGE_LAYERS = [
+  { id: 'ribbon-smudge-4', width: 84, opacity: 0.07 },
+  { id: 'ribbon-smudge-3', width: 60, opacity: 0.1 },
+  { id: 'ribbon-smudge-2', width: 40, opacity: 0.14 },
+  { id: 'ribbon-smudge-1', width: 24, opacity: 0.2 },
+]
+
 const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 
 function routeCollection(routes, selectedId) {
@@ -100,13 +108,22 @@ function addLayers(map) {
   map.addSource('ribbon', { type: 'geojson', data: EMPTY, lineMetrics: true })
   // Soft halo under the route lines. Only the selected route gets the forecast
   // ribbon; the other routes stay plain dashed lines.
-  map.addLayer({
-    id: 'ribbon-halo',
-    type: 'line',
-    source: 'ribbon',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-width': 16, 'line-opacity': 0.22, 'line-gradient': EMPTY_GRADIENT },
-  })
+  // Layers of growing width and fading opacity make a soft, brush-like smudge
+  // around the route. Stacked flat lines are used because a blurred line with a
+  // gradient draws jagged hairs.
+  SMUDGE_LAYERS.forEach(({ id, width, opacity }) =>
+    map.addLayer({
+      id,
+      type: 'line',
+      source: 'ribbon',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-width': ['interpolate', ['linear'], ['zoom'], 4, width * 0.45, 9, width],
+        'line-opacity': opacity,
+        'line-gradient': EMPTY_GRADIENT,
+      },
+    }),
+  )
   map.addLayer({
     id: 'routes-alt',
     type: 'line',
@@ -232,7 +249,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     const { progress, points } = ribbon.current
     const gradient = ribbonGradient(progress, points, latest.current.forecastHour)
     map.setPaintProperty('ribbon', 'line-gradient', gradient)
-    map.setPaintProperty('ribbon-halo', 'line-gradient', gradient)
+    SMUDGE_LAYERS.forEach(({ id }) => map.setPaintProperty(id, 'line-gradient', gradient))
   }
   const syncRibbon = () => {
     const map = mapRef.current
