@@ -139,7 +139,7 @@ class SeriesTests(SimpleTestCase):
                 day["hourly"][name] += values
             return [day] * n if n > 1 else day
 
-        points = [(-88.0, 41.5), (-87.0, 41.6)]
+        points = [(-88.0, 41.5, 0), (-87.0, 41.6, 0)]
         result = OpenMeteo(fetch).series(points, NOON, 48)
         self.assertEqual([len(r) for r in result], [49, 49])
         q = parse_qs(urlparse(seen[0]).query)
@@ -147,7 +147,7 @@ class SeriesTests(SimpleTestCase):
 
     def test_each_hour_matches_its_own_forecast(self):
         response = self.two_days(wind_speed_10m={12: 11.0, 13: 22.0})
-        result = OpenMeteo(lambda url: response).series([(-88.0, 41.5)], NOON, 2)
+        result = OpenMeteo(lambda url: response).series([(-88.0, 41.5, 0)], NOON, 2)
         self.assertEqual([w.wind_mph for w in result[0]], [11.0, 22.0, 0.0])
 
     def test_many_points_are_fetched_in_batches(self):
@@ -158,10 +158,44 @@ class SeriesTests(SimpleTestCase):
             calls.append(n)
             return [hourly()] * n
 
-        points = [(-88.0 + i * 0.1, 41.5) for i in range(250)]
+        points = [(-88.0 + i * 0.1, 41.5, 0) for i in range(250)]
         result = OpenMeteo(fetch).series(points, NOON, 0)
         self.assertEqual(len(result), 250)
         self.assertEqual(sorted(calls), [50, 100, 100])
 
     def test_empty(self):
         self.assertEqual(OpenMeteo(fetch=None).series([], NOON, 48), [])
+
+
+class SeriesEtaTests(SimpleTestCase):
+    def test_each_point_is_read_at_the_time_the_truck_gets_there(self):
+        # Wind equals the UTC hour, so we can see which hour each value came from
+        response = hourly(wind_speed_10m={h: float(h) for h in range(24)})
+        points = [(-88.0, 41.5, 0), (-87.0, 41.6, 2 * 3600)]  # second point is 2 hours out
+        fetch = lambda url: [response, response]
+        near, far = OpenMeteo(fetch).series(points, NOON, 2)
+        self.assertEqual([w.wind_mph for w in near], [12.0, 13.0, 14.0])
+        self.assertEqual([w.wind_mph for w in far], [14.0, 15.0, 16.0])
+
+    def test_eta_offset_rounds_to_nearest_hour(self):
+        response = hourly(wind_speed_10m={h: float(h) for h in range(24)})
+        (a,) = OpenMeteo(lambda url: response).series([(-88, 41.5, 89 * 60)], NOON, 0)  # 1h29m
+        (b,) = OpenMeteo(lambda url: response).series([(-88, 41.5, 90 * 60)], NOON, 0)  # 1h30m
+        self.assertEqual(a[0].wind_mph, 13.0)
+        self.assertEqual(b[0].wind_mph, 14.0)
+
+    def test_date_range_covers_the_latest_arrival(self):
+        seen = []
+
+        def fetch(url):
+            seen.append(url)
+            data = hourly()
+            for day in ("2026-12-19", "2026-12-20", "2026-12-21"):
+                for name, values in hourly(day)["hourly"].items():
+                    data["hourly"][name] += values
+            return data
+
+        # leaving 48h late and driving 20h more arrives on the 21st
+        OpenMeteo(fetch).series([(-88, 41.5, 20 * 3600)], NOON, 48)
+        q = parse_qs(urlparse(seen[0]).query)
+        self.assertEqual((q["start_date"][0], q["end_date"][0]), ("2026-12-19", "2026-12-21"))

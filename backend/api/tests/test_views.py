@@ -156,6 +156,13 @@ class RoutesViewTests(TestCase):
         lats = {round(r["corridor"][0][1], 1) for r in data["routes"]}
         self.assertEqual(lats, {41.5, 42.0})  # separate routes, not merged
 
+    def test_corridor_points_include_eta_offset(self):
+        route = self.post(self.valid()).json()["routes"][0]
+        offsets = [p[2] for p in route["corridor"]]
+        self.assertEqual(offsets[0], 0)
+        self.assertEqual(offsets[-1], route["duration_s"])
+        self.assertEqual(offsets, sorted(offsets))
+
     def test_corridor_spacing_grows_for_long_routes(self):
         from api.views import _corridor_spacing
 
@@ -220,6 +227,15 @@ class HeatmapViewTests(TestCase):
         self.assertLess(light, 3)
         self.assertGreaterEqual(heavy, 3)
 
+    def test_points_carry_their_eta_to_the_weather_lookup(self):
+        self.post(self.valid(points=[[-88.0, 41.5, 7200], [-87.0, 41.6]]))
+        asked = self.fake.args[0]
+        self.assertEqual([p[2] for p in asked], [7200, 0])  # missing offset means 0
+
+    def test_response_echoes_eta_offset(self):
+        data = self.post(self.valid(points=[[-88.0, 41.5, 7200]])).json()
+        self.assertEqual(data["points"][0]["eta_offset_s"], 7200)
+
     def test_starts_at_departure(self):
         self.post(self.valid())
         self.assertEqual(self.fake.args[1].isoformat(), "2026-12-18T12:00:00+00:00")
@@ -229,7 +245,9 @@ class HeatmapViewTests(TestCase):
         bad = [
             self.valid(points=[]),
             self.valid(points="nope"),
-            self.valid(points=[[1, 2, 3]]),
+            self.valid(points=[[1, 2, 3, 4]]),
+            self.valid(points=[[-88.0, 41.5, -1]]),
+            self.valid(points=[[-88.0, 41.5, 99_999_999]]),
             self.valid(points=[["a", "b"]]),
             self.valid(points=[[500, 0]]),
             self.valid(points=[[-88.0, 41.5]] * 1501),

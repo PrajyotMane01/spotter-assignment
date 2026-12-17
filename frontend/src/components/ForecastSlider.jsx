@@ -8,7 +8,7 @@ function clock(startIso, hour) {
 export default function ForecastSlider({ hour, onChange, start, status }) {
   const ready = status === 'ready'
   const hint = {
-    idle: 'Plan a trip to see the weather forecast along the route.',
+    idle: 'Plan a trip to see the weather you would meet along the route.',
     loading: 'Loading the 48 hour forecast...',
     error: 'The forecast heatmap could not be loaded.',
   }[status]
@@ -17,12 +17,12 @@ export default function ForecastSlider({ hour, onChange, start, status }) {
     <div className="glass w-[min(560px,calc(100vw-2rem))] rounded-2xl px-5 py-4">
       <div className="mb-2 flex items-baseline justify-between gap-4">
         <span className="text-xs font-light uppercase tracking-wider text-white/40">
-          Weather forecast
+          Weather if you leave at
         </span>
         {ready ? (
           <span className="text-right">
             <span className="text-2xl font-light tabular-nums">{clock(start, hour)}</span>
-            <span className="ml-2 text-sm text-white/40">{hour === 0 ? 'departure' : `+${hour}h`}</span>
+            <span className="ml-2 text-sm text-white/40">{hour === 0 ? 'planned departure' : `+${hour}h later`}</span>
           </span>
         ) : (
           <span className="text-sm font-light text-white/50">{hint}</span>
@@ -36,7 +36,7 @@ export default function ForecastSlider({ hour, onChange, start, status }) {
         value={hour}
         disabled={!ready}
         onChange={(e) => onChange(Number(e.target.value))}
-        aria-label="Forecast hour after departure"
+        aria-label="Hours to delay departure"
         className="w-full accent-accent disabled:opacity-30"
       />
       <div className="mt-1 flex justify-between text-[11px] font-light text-white/30">

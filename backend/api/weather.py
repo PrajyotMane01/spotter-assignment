@@ -55,17 +55,29 @@ class OpenMeteo:
         return [self._at(by_place[(lng, lat)], hour) for lng, lat, hour in keys]
 
     def series(self, points, start, hours):
-        """Weather for each (lng, lat) at `start` and each hour after, up to `hours`.
+        """Weather along a trip for each possible departure, hour by hour.
+
+        `points` are (lng, lat, eta_offset_s): a place and how long after
+        departure the truck gets there. For departure `start + h hours`
+        (h = 0..`hours`), each point is read at the hour the truck would
+        actually be there, so a place 2 hours down the road shows the weather
+        2 hours later, not the weather at departure.
 
         Returns one list of `hours + 1` Weather values per point, in order.
         """
         if not points:
             return []
-        times = [start + timedelta(hours=h) for h in range(hours + 1)]
-        hour_keys = [_hour_key(t) for t in times]
-        keyed = [(round(lng, GRID), round(lat, GRID)) for lng, lat in points]
-        by_place = self._collect(sorted(set(keyed)), hour_keys[0][:10], hour_keys[-1][:10])
-        return [[self._at(by_place[place], key) for key in hour_keys] for place in keyed]
+        hour_keys = [
+            [_hour_key(start + timedelta(hours=h, seconds=offset)) for h in range(hours + 1)]
+            for _, _, offset in points
+        ]
+        days = sorted({key[:10] for keys in hour_keys for key in keys})
+        keyed = [(round(lng, GRID), round(lat, GRID)) for lng, lat, _ in points]
+        by_place = self._collect(sorted(set(keyed)), days[0], days[-1])
+        return [
+            [self._at(by_place[place], key) for key in keys]
+            for place, keys in zip(keyed, hour_keys)
+        ]
 
     def _collect(self, places, start_date, end_date):
         """Hourly data per place, fetched in parallel batches."""

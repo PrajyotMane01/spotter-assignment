@@ -35,6 +35,7 @@ def get_weather():
 CORRIDOR_MAX_POINTS_PER_ROUTE = 120
 HEATMAP_HOURS = 48
 MAX_HEATMAP_POINTS = 1500
+MAX_ETA_OFFSET_S = 7 * 24 * 3600
 
 
 class BadRequest(Exception):
@@ -77,10 +78,11 @@ def _corridor_spacing(longest_route_miles):
     return ALLOWED_INTERVALS_MILES[-1]
 
 
-def _corridor(coords, spacing):
-    """Points along one route for the weather heatmap."""
+def _corridor(coords, duration_s, spacing):
+    """Points along one route for the weather heatmap: [lng, lat, seconds after departure]."""
     return [
-        [round(c.lng, 5), round(c.lat, 5)] for c in sample_checkpoints(coords, 0, spacing)
+        [round(c.lng, 5), round(c.lat, 5), round(c.eta_offset_s)]
+        for c in sample_checkpoints(coords, duration_s, spacing)
     ]
 
 
@@ -164,7 +166,7 @@ def routes(request):
                 "arrival": (departure + timedelta(seconds=route.duration_s)).isoformat(),
                 "segments": risk_segments,
                 "checkpoints": points,
-                "corridor": _corridor(route.coords, spacing),
+                "corridor": _corridor(route.coords, route.duration_s, spacing),
                 "risk": {
                     "avg": round(summary.avg_risk, 2),
                     "no_travel_miles": round(summary.no_travel_miles, 1),
@@ -196,18 +198,30 @@ def routes(request):
     )
 
 
-def _parse_heatmap(body):
-    points = body.get("points")
+def _parse_points(points):
+    """Validate [lng, lat] or [lng, lat, eta_offset_s] entries; return (lng, lat, offset)."""
     if not isinstance(points, list) or not points:
-        raise BadRequest("points must be a non-empty list of [lng, lat]")
+        raise BadRequest("points must be a non-empty list of [lng, lat, eta_offset_s]")
     if len(points) > MAX_HEATMAP_POINTS:
         raise BadRequest(f"at most {MAX_HEATMAP_POINTS} points are allowed")
-    try:
-        points = [(float(lng), float(lat)) for lng, lat in points]
-    except (TypeError, ValueError):
-        raise BadRequest("points must be a list of [lng, lat] numbers") from None
-    if any(not (-180 <= lng <= 180 and -90 <= lat <= 90) for lng, lat in points):
-        raise BadRequest("points contain an invalid coordinate")
+    parsed = []
+    for point in points:
+        if not isinstance(point, list) or len(point) not in (2, 3):
+            raise BadRequest("each point must be [lng, lat] or [lng, lat, eta_offset_s]")
+        try:
+            lng, lat, offset = (float(v) for v in (*point, 0)[:3])
+        except (TypeError, ValueError):
+            raise BadRequest("points must contain only numbers") from None
+        if not (-180 <= lng <= 180 and -90 <= lat <= 90):
+            raise BadRequest("points contain an invalid coordinate")
+        if not 0 <= offset <= MAX_ETA_OFFSET_S:
+            raise BadRequest("eta_offset_s must be between 0 and 7 days")
+        parsed.append((lng, lat, offset))
+    return parsed
+
+
+def _parse_heatmap(body):
+    points = _parse_points(body.get("points"))
 
     # Reuse the trip validation for departure and load
     _, _, departure, load_lb, _ = _parse_trip({**body, "origin": "-", "destination": "-"})
@@ -217,7 +231,10 @@ def _parse_heatmap(body):
 @csrf_exempt
 @require_POST
 def heatmap(request):
-    """Weather intensity along the corridor for each hour from departure, 0 to 48."""
+    """Weather along the corridor for each departure hour, 0 to 48.
+
+    Each point is read at the time the truck would reach it, not at departure.
+    """
     try:
         points, departure, load_lb = _parse_heatmap(json.loads(request.body or b"{}"))
     except json.JSONDecodeError:
@@ -239,12 +256,13 @@ def heatmap(request):
                 {
                     "lng": lng,
                     "lat": lat,
+                    "eta_offset_s": round(offset),
                     "scores": [
                         round(risk_score(w.wind_mph, w.rain_in_hr, w.snow_in_hr, load_lb), 2)
                         for w in hourly
                     ],
                 }
-                for (lng, lat), hourly in zip(points, series)
+                for (lng, lat, offset), hourly in zip(points, series)
             ],
         }
     )
