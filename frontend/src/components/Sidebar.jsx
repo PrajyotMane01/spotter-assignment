@@ -4,7 +4,7 @@ import TripForm from './TripForm'
 
 export default function Sidebar({ loading, error, result, selectedId, onSelect, onSubmit }) {
   return (
-    <aside className="glass absolute top-4 bottom-4 left-4 z-10 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-5 overflow-y-auto rounded-3xl p-5">
+    <aside className="glass absolute top-4 bottom-4 left-4 z-10 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-5 overflow-y-auto no-scrollbar rounded-3xl p-5">
       <header>
         <div className="flex items-center justify-between">
           <p className="text-xs font-light uppercase tracking-[0.2em] text-accent">Spotter</p>
