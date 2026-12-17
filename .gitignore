@@ -5,3 +5,8 @@ db.sqlite3
 .env
 node_modules/
 dist/
+
+# Env files stay local; commit only the example
+.env
+.env.*
+!.env.example
