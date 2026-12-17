@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { formatTime } from '../format'
 import { RISK_LEVELS } from '../risk'
 import { scoreColor } from '../ribbon'
+import SwitchRow from './SwitchRow'
 
 const peak = (checkpoints, key) => Math.max(...checkpoints.map((c) => c[key]))
 
@@ -27,9 +28,40 @@ function Profile({ scores }) {
   )
 }
 
-export default function RouteInsights({ route, heatmap, forecastHour }) {
+export default function RouteInsights({
+  route,
+  heatmap,
+  forecastHour,
+  showCheckpoints,
+  onCheckpoints,
+  simulate,
+  onSimulate,
+}) {
   const [open, setOpen] = useState(true)
-  if (!route) return null
+  const controls = (
+    <div className="space-y-3 border-t border-white/10 pt-3">
+      <SwitchRow
+        label="Simulate a storm"
+        hint="Demo weather instead of the real forecast"
+        checked={simulate}
+        onChange={onSimulate}
+      />
+      <SwitchRow label="Checkpoints" checked={showCheckpoints} onChange={onCheckpoints} />
+    </div>
+  )
+
+  // Before a search there is no route, only the controls
+  if (!route) {
+    return (
+      <section className="glass w-0 min-w-full rounded-2xl p-4">
+        <p className="mb-3 text-xs font-light uppercase tracking-wider text-white/40">Weather</p>
+        <p className="mb-4 text-sm font-light text-white/60">
+          Search a trip to see its worst stretch and peak conditions.
+        </p>
+        {controls}
+      </section>
+    )
+  }
 
   const checkpoints = route.checkpoints
   const worst = checkpoints.reduce((a, c) =>
@@ -99,6 +131,7 @@ export default function RouteInsights({ route, heatmap, forecastHour }) {
           )}
         </div>
       )}
+      <div className="mt-4">{controls}</div>
     </section>
   )
 }

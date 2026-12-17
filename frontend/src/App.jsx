@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react'
 import { fetchHeatmap, fetchRoutes } from './api'
-import CheckpointToggle from './components/CheckpointToggle'
 import ForecastSlider from './components/ForecastSlider'
 import MapView from './components/MapView'
 import RiskLegend from './components/RiskLegend'
@@ -90,7 +89,6 @@ function App() {
         result={result}
         selectedId={selectedId}
         simulate={simulate}
-        onSimulate={handleSimulate}
         onSelect={setSelectedId}
         onSubmit={handleSubmit}
       />
@@ -101,8 +99,11 @@ function App() {
           route={result?.routes.find((r) => r.id === selectedId)}
           heatmap={heatmap}
           forecastHour={forecastHour}
+          showCheckpoints={showCheckpoints}
+          onCheckpoints={setShowCheckpoints}
+          simulate={simulate}
+          onSimulate={handleSimulate}
         />
-        <CheckpointToggle checked={showCheckpoints} onChange={setShowCheckpoints} />
       </div>
       <div className="absolute bottom-6 left-[calc(396px+(100%-396px)/2)] z-10 -translate-x-1/2">
         <ForecastSlider
