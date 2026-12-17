@@ -3,7 +3,16 @@ import mapboxgl from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
 import { formatTime } from '../format'
 import { RISK_COLOR_EXPRESSION, RISK_LEVELS } from '../risk'
-import { EMPTY_GRADIENT, pointProgress, ribbonGradient, routePath } from '../ribbon'
+import {
+  EMPTY_GRADIENT,
+  cloudColor,
+  cloudFeatures,
+  cloudOpacity,
+  cloudRadius,
+  pointProgress,
+  ribbonGradient,
+  routePath,
+} from '../ribbon'
 
 const TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 
@@ -12,14 +21,7 @@ const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
 const EMPTY = { type: 'FeatureCollection', features: [] }
 // Leave room for the sidebar when fitting routes
-// Widest first, so the core sits on top. Widths are pixels at zoom 9.
-const SMUDGE_LAYERS = [
-  { id: 'ribbon-smudge-4', width: 84, opacity: 0.07 },
-  { id: 'ribbon-smudge-3', width: 60, opacity: 0.1 },
-  { id: 'ribbon-smudge-2', width: 40, opacity: 0.14 },
-  { id: 'ribbon-smudge-1', width: 24, opacity: 0.2 },
-]
-
+const DEFAULT_SPACING_MILES = 10
 const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 
 function routeCollection(routes, selectedId) {
@@ -108,22 +110,20 @@ function addLayers(map) {
   map.addSource('ribbon', { type: 'geojson', data: EMPTY, lineMetrics: true })
   // Soft halo under the route lines. Only the selected route gets the forecast
   // ribbon; the other routes stay plain dashed lines.
-  // Layers of growing width and fading opacity make a soft, brush-like smudge
-  // around the route. Stacked flat lines are used because a blurred line with a
-  // gradient draws jagged hairs.
-  SMUDGE_LAYERS.forEach(({ id, width, opacity }) =>
-    map.addLayer({
-      id,
-      type: 'line',
-      source: 'ribbon',
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: {
-        'line-width': ['interpolate', ['linear'], ['zoom'], 4, width * 0.45, 9, width],
-        'line-opacity': opacity,
-        'line-gradient': EMPTY_GRADIENT,
-      },
-    }),
-  )
+  // Soft puffs along the selected route, like weather clouds. Blurred circles
+  // are used because blurred gradient lines drew jagged hairs.
+  map.addSource('clouds', { type: 'geojson', data: EMPTY })
+  map.addLayer({
+    id: 'clouds',
+    type: 'circle',
+    source: 'clouds',
+    paint: {
+      'circle-radius': 12,
+      'circle-blur': 1,
+      'circle-color': '#4ade80',
+      'circle-opacity': 0.3,
+    },
+  })
   map.addLayer({
     id: 'routes-alt',
     type: 'line',
@@ -249,7 +249,9 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     const { progress, points } = ribbon.current
     const gradient = ribbonGradient(progress, points, latest.current.forecastHour)
     map.setPaintProperty('ribbon', 'line-gradient', gradient)
-    SMUDGE_LAYERS.forEach(({ id }) => map.setPaintProperty(id, 'line-gradient', gradient))
+    const hour = latest.current.forecastHour
+    map.setPaintProperty('clouds', 'circle-color', cloudColor(hour))
+    map.setPaintProperty('clouds', 'circle-opacity', cloudOpacity(hour))
   }
   const syncRibbon = () => {
     const map = mapRef.current
@@ -260,6 +262,7 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
     if (!route || points.length < 2) {
       ribbon.current = null
       map.getSource('ribbon').setData(EMPTY)
+      map.getSource('clouds').setData(EMPTY)
       return
     }
     const path = routePath(route)
@@ -269,6 +272,9 @@ export default function MapView({ result, selectedId, heatmap, forecastHour, sho
       properties: {},
       geometry: { type: 'LineString', coordinates: path },
     })
+    const spacing = heatmap.spacing_miles ?? DEFAULT_SPACING_MILES
+    map.getSource('clouds').setData(cloudFeatures(points, spacing))
+    map.setPaintProperty('clouds', 'circle-radius', cloudRadius(spacing))
     paintRibbon()
   }
 

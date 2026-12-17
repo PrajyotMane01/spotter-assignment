@@ -57,3 +57,86 @@ export function ribbonGradient(progress, points, hour) {
     ...points.flatMap((point, i) => [progress[i], scoreColor(point.scores[hour] ?? 0)]),
   ]
 }
+
+// ---- Clouds: soft puffs scattered along the route, colored by the forecast ----
+
+const MILES_TO_M = 1609.344
+const PUFFS_PER_POINT = 7
+const PUFF_HOURS = 49
+
+// Small deterministic random numbers, so the clouds look the same every time
+function random(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// Puffs around each forecast point: spread along and across the road, with
+// random sizes. Every puff carries its point's scores for all hours (h0..h48).
+export function cloudFeatures(points, spacingMiles) {
+  const spread = spacingMiles * MILES_TO_M
+  const features = []
+  points.forEach((point, i) => {
+    const next = points[i + 1] ?? point
+    const prev = points[i - 1] ?? point
+    const cos = Math.cos((point.lat * Math.PI) / 180)
+    const dx = (next.lng - prev.lng) * cos
+    const dy = next.lat - prev.lat
+    const length = Math.hypot(dx, dy) || 1
+    const [ux, uy] = [dx / length, dy / length] // along the road
+    const props = Object.fromEntries(
+      Array.from({ length: PUFF_HOURS }, (_, h) => [`h${h}`, point.scores[h] ?? 0]),
+    )
+    const rand = random(i * 7919 + 13)
+    for (let k = 0; k < PUFFS_PER_POINT; k++) {
+      const along = (rand() - 0.5) * spread
+      const across = (rand() + rand() + rand() - 1.5) * 0.9 * spread // bunched near the road
+      const metersX = ux * along - uy * across
+      const metersY = uy * along + ux * across
+      features.push({
+        type: 'Feature',
+        properties: { ...props, r: 0.5 + rand() * 1.0, o: 0.4 + rand() * 0.6 },
+        geometry: {
+          type: 'Point',
+          coordinates: [
+            point.lng + metersX / (111320 * cos),
+            point.lat + metersY / 111320,
+          ],
+        },
+      })
+    }
+  })
+  return { type: 'FeatureCollection', features }
+}
+
+// Puff size is set in meters on the ground, so clouds keep their real size as you zoom
+export function cloudRadius(spacingMiles) {
+  const meters = spacingMiles * MILES_TO_M * 0.8
+  const perPixel = (zoom) => (78271.5 * Math.cos((38 * Math.PI) / 180)) / 2 ** zoom
+  // Never smaller than a minimum on screen, so clouds still read when zoomed out
+  const MIN_PX = { 3: 7, 5: 10, 7: 15 }
+  return [
+    'interpolate',
+    ['linear'],
+    ['zoom'],
+    ...[3, 5, 7, 9, 11, 13].flatMap((zoom) => [
+      zoom,
+      ['*', ['get', 'r'], Math.min(Math.max(meters / perPixel(zoom), MIN_PX[zoom] ?? 0), 170)],
+    ]),
+  ]
+}
+
+export function cloudColor(hour) {
+  const score = ['get', `h${hour}`]
+  return ['step', score, ...RISK_LEVELS.slice(0, 1).map((l) => l.color), ...RISK_LEVELS.slice(1).flatMap((l, i) => [i + 1, l.color])]
+}
+
+// Calm weather makes faint clouds, so storms stand out
+export function cloudOpacity(hour) {
+  return ['*', ['get', 'o'], ['interpolate', ['linear'], ['get', `h${hour}`], 0, 0.1, 2, 0.2, 4, 0.32]]
+}
