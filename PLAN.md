@@ -73,6 +73,12 @@ Notes:
 3. Lowest average risk
 4. Shortest travel time
 
+### Backend assumptions
+- **No Travel first.** The brief ranks by Severe miles, High miles, average risk, then time. We rank by No Travel miles before all of these, so a route with impassable stretches never beats one without, even if it has fewer Severe miles.
+- **Average risk** is weighted by miles, using levels 0 (Low) to 4 (No Travel).
+- **Segments.** Each checkpoint stands for the stretch of road halfway to its neighbours, so segment miles tile the route and "Severe miles" is a real distance.
+- **ETA** assumes constant speed over a route (duration spread evenly by distance). This can be refined with per-step durations from the routing API.
+
 ## Milestones
 1. Scaffold backend and frontend, create the repo. Done when `PLAN.md` is committed.
 2. Risk engine with boundary tests.
