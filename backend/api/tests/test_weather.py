@@ -118,3 +118,50 @@ class OpenMeteoTests(SimpleTestCase):
 
     def test_no_requests(self):
         self.assertEqual(OpenMeteo(fetch=None).forecast([]), [])
+
+
+class SeriesTests(SimpleTestCase):
+    def two_days(self, **overrides):
+        data = hourly(**{k: {h: v for h, v in d.items() if h < 24} for k, d in overrides.items()})
+        for name, values in hourly("2026-12-19")["hourly"].items():
+            data["hourly"][name] += values
+        return data
+
+    def test_returns_hours_plus_one_values_per_point(self):
+        seen = []
+
+        def fetch(url):
+            seen.append(url)
+            n = len(parse_qs(urlparse(url).query)["latitude"][0].split(","))
+            day = self.two_days()
+            day2 = hourly("2026-12-20")["hourly"]
+            for name, values in day2.items():
+                day["hourly"][name] += values
+            return [day] * n if n > 1 else day
+
+        points = [(-88.0, 41.5), (-87.0, 41.6)]
+        result = OpenMeteo(fetch).series(points, NOON, 48)
+        self.assertEqual([len(r) for r in result], [49, 49])
+        q = parse_qs(urlparse(seen[0]).query)
+        self.assertEqual((q["start_date"][0], q["end_date"][0]), ("2026-12-18", "2026-12-20"))
+
+    def test_each_hour_matches_its_own_forecast(self):
+        response = self.two_days(wind_speed_10m={12: 11.0, 13: 22.0})
+        result = OpenMeteo(lambda url: response).series([(-88.0, 41.5)], NOON, 2)
+        self.assertEqual([w.wind_mph for w in result[0]], [11.0, 22.0, 0.0])
+
+    def test_many_points_are_fetched_in_batches(self):
+        calls = []
+
+        def fetch(url):
+            n = len(parse_qs(urlparse(url).query)["latitude"][0].split(","))
+            calls.append(n)
+            return [hourly()] * n
+
+        points = [(-88.0 + i * 0.1, 41.5) for i in range(250)]
+        result = OpenMeteo(fetch).series(points, NOON, 0)
+        self.assertEqual(len(result), 250)
+        self.assertEqual(sorted(calls), [50, 100, 100])
+
+    def test_empty(self):
+        self.assertEqual(OpenMeteo(fetch=None).series([], NOON, 48), [])

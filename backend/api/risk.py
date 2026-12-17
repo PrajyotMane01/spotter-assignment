@@ -106,3 +106,36 @@ def classify_checkpoint(wind_mph, rain_in_hr, snow_in_hr, load_lb):
         classify_rain(rain_in_hr),
         classify_snow(snow_in_hr),
     )
+
+
+def _position(table, value, no_travel_above=None):
+    """Risk level plus how far through its band the value is (0.0 to 4.0).
+
+    Equals the level exactly at each band's lower bound, so thresholds line up
+    with `classify_*`. Used to draw smooth intensity, not to decide risk.
+    """
+    if no_travel_above is not None and value > no_travel_above:
+        return float(RiskLevel.NO_TRAVEL)
+    i = max(i for i, (lower, _) in enumerate(table) if value >= lower)
+    lower, level = table[i]
+    if i + 1 < len(table):
+        upper = table[i + 1][0]
+    elif no_travel_above is not None:
+        upper = no_travel_above
+    else:
+        return float(level)
+    return level + (value - lower) / (upper - lower)
+
+
+def risk_score(wind_mph, rain_in_hr, snow_in_hr, load_lb):
+    """Continuous 0.0 (calm) to 4.0 (No Travel) version of `classify_checkpoint`."""
+    _check_non_negative(
+        wind_mph=wind_mph, rain_in_hr=rain_in_hr, snow_in_hr=snow_in_hr, load_lb=load_lb
+    )
+    wind = max(
+        _position(WIND_MPH, wind_mph),
+        float(classify_wind(wind_mph, load_lb)),  # load overrides raise the floor
+    )
+    rain = _position(RAIN_IN_HR, rain_in_hr, RAIN_NO_TRAVEL_ABOVE)
+    snow = _position(SNOW_IN_HR, snow_in_hr, SNOW_NO_TRAVEL_ABOVE)
+    return max(wind, rain, snow)

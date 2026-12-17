@@ -81,6 +81,7 @@ Notes:
 - **Rain** is Open-Meteo `rain + showers`; **snow** is `snowfall` in inches per hour (confirmed available on the main forecast endpoint). Requests use `wind_speed_unit=mph` and `precipitation_unit=inch`. Hourly values are totals for the preceding hour, so they are used directly as in/hr.
 - **Forecast matching.** Each checkpoint uses the forecast hour nearest to its ETA (UTC). Open-Meteo serves about 15 days ahead; trips outside that window return a clear error instead of guessed weather.
 - **Segments.** The response splits each route into risk-colored segments (one per checkpoint) so the map can color the line itself.
+- **Heatmap.** `POST /api/heatmap` takes corridor points (returned by `/api/routes`, one every 10 miles along every route, thinned where routes overlap) and returns a score from 0 to 4 for each point and each hour from departure, 0 to 48. The score is a continuous version of the risk level: it equals the level exactly at each threshold (for example 25 mph is 1.0, 35 mph is 2.0) and rises smoothly inside a band, so calm days still show variation. The frontend loads it after the routes, keeps all 49 hours in the GeoJSON, and moves the slider by changing only the heatmap weight expression, with no refetching. Heatmap colors are approximate (density-based); exact levels are on the route lines and in the checkpoint popups.
 - **ETA** assumes constant speed over a route (duration spread evenly by distance). This can be refined with per-step durations from the routing API.
 
 ## Milestones

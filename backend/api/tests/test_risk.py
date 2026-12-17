@@ -117,3 +117,52 @@ class CheckpointTests(SimpleTestCase):
         self.assertLess(L, M)
         self.assertLess(S, N)
         self.assertEqual(N.label, "No Travel")
+
+
+class RiskScoreTests(SimpleTestCase):
+    def test_equals_level_at_each_lower_bound(self):
+        from api.risk import risk_score
+
+        cases = [
+            ((25, 0, 0), 1.0), ((35, 0, 0), 2.0), ((45, 0, 0), 3.0), ((55, 0, 0), 4.0),
+            ((0, 0.10, 0), 1.0), ((0, 0.25, 0), 2.0), ((0, 0.50, 0), 3.0), ((0, 1.01, 0), 4.0),
+            ((0, 0, 0.5), 1.0), ((0, 0, 1.0), 2.0), ((0, 0, 2.0), 3.0), ((0, 0, 3.01), 4.0),
+        ]
+        for (wind, rain, snow), expected in cases:
+            with self.subTest(wind=wind, rain=rain, snow=snow):
+                self.assertEqual(risk_score(wind, rain, snow, LIGHT_LOAD), expected)
+
+    def test_calm_is_low_but_not_zero_when_windy_ish(self):
+        from api.risk import risk_score
+
+        self.assertEqual(risk_score(0, 0, 0, LIGHT_LOAD), 0)
+        self.assertAlmostEqual(risk_score(10, 0, 0, LIGHT_LOAD), 0.4)
+
+    def test_increases_within_a_band(self):
+        from api.risk import risk_score
+
+        self.assertAlmostEqual(risk_score(30, 0, 0, LIGHT_LOAD), 1.5)
+        self.assertAlmostEqual(risk_score(0, 0.75, 0, LIGHT_LOAD), 3.5)
+
+    def test_load_overrides_raise_the_score(self):
+        from api.risk import risk_score
+
+        self.assertEqual(risk_score(36, 0, 0, 10_000), 2.0 + 1 / 10)  # High, light load
+        self.assertGreaterEqual(risk_score(36, 0, 0, 45_000), 3.0)  # Severe
+        self.assertGreaterEqual(risk_score(46, 0, 0, 35_000), 4.0)  # No Travel
+
+    def test_score_never_below_level(self):
+        from api.risk import classify_checkpoint, risk_score
+
+        for wind in range(0, 70, 3):
+            for load in (10_000, 35_000, 45_000):
+                with self.subTest(wind=wind, load=load):
+                    self.assertGreaterEqual(
+                        risk_score(wind, 0, 0, load), float(classify_checkpoint(wind, 0, 0, load))
+                    )
+
+    def test_negative_rejected(self):
+        from api.risk import risk_score
+
+        with self.assertRaises(ValueError):
+            risk_score(-1, 0, 0, 0)

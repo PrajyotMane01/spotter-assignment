@@ -15,3 +15,14 @@ export async function fetchRoutes({ origin, destination, departure, loadLb }) {
   if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
   return data
 }
+
+export async function fetchHeatmap({ points, departure, loadLb }) {
+  const response = await fetch(`${API_URL}/api/heatmap`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ points, departure, load_lb: loadLb }),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`)
+  return data
+}

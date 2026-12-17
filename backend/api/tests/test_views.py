@@ -147,8 +147,100 @@ class RoutesViewTests(TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertIn("nowhere", response.json()["error"])
 
+    def test_routes_response_includes_deduplicated_corridor(self):
+        data = self.post(self.valid()).json()
+        corridor = data["corridor"]
+        # two parallel routes about 35 miles apart, 52 miles long, 10 mile spacing
+        self.assertGreater(len(corridor), 6)
+        self.assertEqual(len({tuple(p) for p in corridor}), len(corridor))
+
+    def test_overlapping_routes_are_thinned(self):
+        self.router._routes = [Route(CALM_LINE, 52.0, 3600), Route(CALM_LINE, 52.0, 3700)]
+        corridor = self.post(self.valid()).json()["corridor"]
+        self.assertEqual(len(corridor), 7)  # one route's worth, not two
+
     def test_weather_failure_is_502_with_message(self):
         self.use(get_weather=BrokenWeather())
         response = self.post(self.valid())
         self.assertEqual(response.status_code, 502)
         self.assertIn("out of range", response.json()["error"])
+
+
+class FakeSeriesWeather:
+    """Calm for 2 hours, then 40 mph wind. Records the request."""
+
+    def __init__(self):
+        self.args = None
+
+    def series(self, points, start, hours):
+        self.args = (points, start, hours)
+        calm = Weather(5, 8, 0, 0)
+        windy = Weather(40, 50, 0, 0)
+        return [[calm, calm, windy] + [windy] * (hours - 2) for _ in points]
+
+
+class HeatmapViewTests(TestCase):
+    def post(self, body):
+        return self.client.post("/api/heatmap", json.dumps(body), content_type="application/json")
+
+    def valid(self, **overrides):
+        body = {
+            "points": [[-88.0, 41.5], [-87.0, 41.6]],
+            "departure": "2026-12-18T12:00:00Z",
+            "load_lb": 42000,
+        }
+        return {**body, **overrides}
+
+    def setUp(self):
+        self.fake = FakeSeriesWeather()
+        patcher = patch("api.views.get_weather", return_value=self.fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_scores_for_every_point_and_hour(self):
+        data = self.post(self.valid()).json()
+        self.assertEqual(data["hours"], 48)
+        self.assertEqual(len(data["points"]), 2)
+        scores = data["points"][0]["scores"]
+        self.assertEqual(len(scores), 49)
+        self.assertLess(scores[0], 1)  # calm: Low band
+        self.assertGreaterEqual(scores[2], 3)  # 40 mph with 42,000 lb is Severe
+        self.assertEqual(data["points"][0]["lng"], -88.0)
+
+    def test_uses_entered_load(self):
+        light = self.post(self.valid(load_lb=10_000)).json()["points"][0]["scores"][2]
+        heavy = self.post(self.valid(load_lb=45_000)).json()["points"][0]["scores"][2]
+        self.assertLess(light, 3)
+        self.assertGreaterEqual(heavy, 3)
+
+    def test_starts_at_departure(self):
+        self.post(self.valid())
+        self.assertEqual(self.fake.args[1].isoformat(), "2026-12-18T12:00:00+00:00")
+        self.assertEqual(self.fake.args[2], 48)
+
+    def test_validation_errors(self):
+        bad = [
+            self.valid(points=[]),
+            self.valid(points="nope"),
+            self.valid(points=[[1, 2, 3]]),
+            self.valid(points=[["a", "b"]]),
+            self.valid(points=[[500, 0]]),
+            self.valid(points=[[-88.0, 41.5]] * 501),
+            self.valid(departure="soon"),
+            self.valid(load_lb=-1),
+        ]
+        for body in bad:
+            with self.subTest(body=str(body)[:60]):
+                self.assertEqual(self.post(body).status_code, 400)
+
+    def test_weather_failure_is_502(self):
+        patcher = patch("api.views.get_weather", return_value=BrokenSeries())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.assertEqual(self.post(self.valid()).status_code, 502)
+
+
+class BrokenSeries:
+    def series(self, points, start, hours):
+        raise WeatherError("Weather forecast unavailable: out of range")
+

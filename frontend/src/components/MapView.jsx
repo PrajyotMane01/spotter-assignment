@@ -11,6 +11,56 @@ const INITIAL_CENTER = [-88.1, 41.55]
 const INITIAL_ZOOM = 9
 const EMPTY = { type: 'FeatureCollection', features: [] }
 // Leave room for the sidebar when fitting routes
+// Heatmap kernel radius in meters: about twice the 10 mile sample spacing, so the points blend into a band
+const HEAT_RADIUS_M = 30_000
+const HEAT_RADIUS_MAX_PX = 220
+const HEAT_ZOOMS = [3, 5, 7, 9, 11, 13]
+
+// Convert the radius to pixels at each zoom so the band keeps its real-world width
+const heatRadius = [
+  'interpolate',
+  ['linear'],
+  ['zoom'],
+  ...HEAT_ZOOMS.flatMap((zoom) => [
+    zoom,
+    Math.min(HEAT_RADIUS_M / ((78271.5 * Math.cos((40 * Math.PI) / 180)) / 2 ** zoom), HEAT_RADIUS_MAX_PX),
+  ]),
+]
+
+// Same colors as the risk levels. Weight is score / 4, so each risk band covers a
+// quarter of the 0-1 range: Low 0-0.25, Moderate 0.25-0.5, High 0.5-0.75, Severe
+// 0.75-1. With the intensity below, density tracks weight along a single route.
+const heatColor = [
+  'interpolate',
+  ['linear'],
+  ['heatmap-density'],
+  0, 'rgba(74, 222, 128, 0)',
+  0.03, 'rgba(74, 222, 128, 0.3)',
+  0.15, 'rgba(74, 222, 128, 0.7)',
+  0.3, 'rgba(74, 222, 128, 0.75)',
+  0.375, 'rgba(217, 223, 222, 0.8)',
+  0.5, 'rgba(217, 223, 222, 0.8)',
+  0.625, 'rgba(251, 146, 60, 0.85)',
+  0.75, 'rgba(251, 146, 60, 0.88)',
+  0.875, 'rgba(239, 68, 68, 0.9)',
+  1, 'rgba(192, 38, 211, 0.95)',
+]
+
+function heatWeight(hour, maxScore) {
+  return ['/', ['coalesce', ['get', `h${hour}`], 0], maxScore]
+}
+
+function heatCollection(heatmap) {
+  return {
+    type: 'FeatureCollection',
+    features: (heatmap?.points ?? []).map((point) => ({
+      type: 'Feature',
+      properties: Object.fromEntries(point.scores.map((score, hour) => [`h${hour}`, score])),
+      geometry: { type: 'Point', coordinates: [point.lng, point.lat] },
+    })),
+  }
+}
+
 const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
 
 function routeCollection(routes, selectedId) {
@@ -94,6 +144,20 @@ function addLayers(map) {
   map.addSource('routes', { type: 'geojson', data: EMPTY })
   map.addSource('checkpoints', { type: 'geojson', data: EMPTY })
   map.addSource('endpoints', { type: 'geojson', data: EMPTY })
+  map.addSource('weather', { type: 'geojson', data: EMPTY })
+  // Under the routes, so the route lines stay readable
+  map.addLayer({
+    id: 'weather-heat',
+    type: 'heatmap',
+    source: 'weather',
+    paint: {
+      'heatmap-weight': heatWeight(0, 4),
+      'heatmap-radius': heatRadius,
+      'heatmap-intensity': 1.25,
+      'heatmap-color': heatColor,
+      'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 13, 0.4],
+    },
+  })
   map.addLayer({
     id: 'routes-alt',
     type: 'line',
@@ -165,11 +229,11 @@ function addLayers(map) {
   })
 }
 
-export default function MapView({ result, selectedId }) {
+export default function MapView({ result, selectedId, heatmap, forecastHour }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const readyRef = useRef(false)
-  const latest = useRef({ result, selectedId })
+  const latest = useRef({ result, selectedId, heatmap, forecastHour })
 
   // Push the current routes into the map. Reads from `latest` so it is safe
   // to call from the map's load event as well as from effects.
@@ -217,6 +281,7 @@ export default function MapView({ result, selectedId }) {
       map.on('mouseleave', 'checkpoints', () => (map.getCanvas().style.cursor = ''))
       readyRef.current = true
       sync(true)
+      map.getSource('weather').setData(heatCollection(latest.current.heatmap))
     })
     return () => {
       readyRef.current = false
@@ -227,11 +292,24 @@ export default function MapView({ result, selectedId }) {
 
   // Keep `latest` current before the effects below read it
   useEffect(() => {
-    latest.current = { result, selectedId }
+    latest.current = { result, selectedId, heatmap, forecastHour }
   })
 
   // New results: redraw and fit the view
   useEffect(() => sync(true), [result])
+  // New forecast data
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    map.getSource('weather').setData(heatCollection(heatmap))
+  }, [heatmap])
+  // Slider moved: only the weight expression changes, so this stays cheap
+  const maxScore = heatmap?.max_score ?? 4
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    map.setPaintProperty('weather-heat', 'heatmap-weight', heatWeight(forecastHour, maxScore))
+  }, [forecastHour, maxScore])
   // Selecting another route: redraw only
   useEffect(() => sync(false), [selectedId])
 

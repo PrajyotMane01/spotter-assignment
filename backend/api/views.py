@@ -8,7 +8,7 @@ from django.views.decorators.http import require_POST
 
 from .geo import ALLOWED_INTERVALS_MILES, cumulative_miles, sample_checkpoints, slice_path
 from .recommend import explain, rank_routes, summarize_route
-from .risk import classify_checkpoint
+from .risk import classify_checkpoint, risk_score
 from .routing.base import RoutingError
 from .routing.geocode import HereGeocoder
 from .routing.here import HereRouter
@@ -29,6 +29,13 @@ def get_router():
 
 def get_weather():
     return OpenMeteo()
+
+
+# Heatmap: sample the corridor this often, forecast this many hours ahead
+CORRIDOR_SPACING_MILES = 10
+CORRIDOR_DEDUPE_DEGREES = 0.05  # routes closer than about 3 miles share a point
+HEATMAP_HOURS = 48
+MAX_HEATMAP_POINTS = 500
 
 
 class BadRequest(Exception):
@@ -61,6 +68,18 @@ def _parse_trip(body):
         raise BadRequest(f"interval_miles must be one of {list(ALLOWED_INTERVALS_MILES)}")
 
     return origin, destination, departure, load_lb, interval
+
+
+def _corridor(paths):
+    """Points along every route, 10 miles apart, thinned where routes overlap."""
+    seen, points = set(), []
+    for coords in paths:
+        for c in sample_checkpoints(coords, 0, CORRIDOR_SPACING_MILES):
+            cell = (round(c.lng / CORRIDOR_DEDUPE_DEGREES), round(c.lat / CORRIDOR_DEDUPE_DEGREES))
+            if cell not in seen:
+                seen.add(cell)
+                points.append([round(c.lng, 5), round(c.lat, 5)])
+    return points
 
 
 @csrf_exempt
@@ -152,6 +171,8 @@ def routes(request):
             }
         )
 
+    corridor = _corridor([r.coords for r in found])
+
     order = rank_routes(summaries)
     reason = explain(summaries[order[0]], summaries[order[1]] if len(order) > 1 else None)
     result = []
@@ -165,8 +186,63 @@ def routes(request):
             "destination": {"label": d_label, "lng": d_lng, "lat": d_lat},
             "departure": departure.isoformat(),
             "interval_miles": interval,
+            "corridor": corridor,
             "recommended_id": result[0]["id"],
             "recommendation_reason": reason,
             "routes": result,
+        }
+    )
+
+
+def _parse_heatmap(body):
+    points = body.get("points")
+    if not isinstance(points, list) or not points:
+        raise BadRequest("points must be a non-empty list of [lng, lat]")
+    if len(points) > MAX_HEATMAP_POINTS:
+        raise BadRequest(f"at most {MAX_HEATMAP_POINTS} points are allowed")
+    try:
+        points = [(float(lng), float(lat)) for lng, lat in points]
+    except (TypeError, ValueError):
+        raise BadRequest("points must be a list of [lng, lat] numbers") from None
+    if any(not (-180 <= lng <= 180 and -90 <= lat <= 90) for lng, lat in points):
+        raise BadRequest("points contain an invalid coordinate")
+
+    # Reuse the trip validation for departure and load
+    _, _, departure, load_lb, _ = _parse_trip({**body, "origin": "-", "destination": "-"})
+    return points, departure, load_lb
+
+
+@csrf_exempt
+@require_POST
+def heatmap(request):
+    """Weather intensity along the corridor for each hour from departure, 0 to 48."""
+    try:
+        points, departure, load_lb = _parse_heatmap(json.loads(request.body or b"{}"))
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "request body must be JSON"}, status=400)
+    except BadRequest as e:
+        return JsonResponse({"error": str(e)}, status=400)
+
+    try:
+        series = get_weather().series(points, departure, HEATMAP_HOURS)
+    except WeatherError as e:
+        return JsonResponse({"error": str(e)}, status=502)
+
+    return JsonResponse(
+        {
+            "start": departure.isoformat(),
+            "hours": HEATMAP_HOURS,
+            "max_score": 4,
+            "points": [
+                {
+                    "lng": lng,
+                    "lat": lat,
+                    "scores": [
+                        round(risk_score(w.wind_mph, w.rain_in_hr, w.snow_in_hr, load_lb), 2)
+                        for w in hourly
+                    ],
+                }
+                for (lng, lat), hourly in zip(points, series)
+            ],
         }
     )

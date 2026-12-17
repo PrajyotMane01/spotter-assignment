@@ -3,6 +3,7 @@
 import json
 import urllib.error
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta, timezone
 
@@ -11,6 +12,7 @@ from .routing.here import _http_get_json
 URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY = "wind_speed_10m,wind_gusts_10m,rain,showers,snowfall"
 CHUNK = 100  # locations per request, keeps the URL short
+MAX_WORKERS = 4
 GRID = 2  # decimal places: points closer than about 1 km share a forecast
 
 
@@ -48,13 +50,33 @@ class OpenMeteo:
         places = sorted({(lng, lat) for lng, lat, _ in keys})
         days = sorted({hour[:10] for _, _, hour in keys})
 
-        by_place = {}
-        for i in range(0, len(places), CHUNK):
-            chunk = places[i : i + CHUNK]
-            for place, hourly in zip(chunk, self._hourly(chunk, days[0], days[-1])):
-                by_place[place] = hourly
+        by_place = self._collect(places, days[0], days[-1])
 
         return [self._at(by_place[(lng, lat)], hour) for lng, lat, hour in keys]
+
+    def series(self, points, start, hours):
+        """Weather for each (lng, lat) at `start` and each hour after, up to `hours`.
+
+        Returns one list of `hours + 1` Weather values per point, in order.
+        """
+        if not points:
+            return []
+        times = [start + timedelta(hours=h) for h in range(hours + 1)]
+        hour_keys = [_hour_key(t) for t in times]
+        keyed = [(round(lng, GRID), round(lat, GRID)) for lng, lat in points]
+        by_place = self._collect(sorted(set(keyed)), hour_keys[0][:10], hour_keys[-1][:10])
+        return [[self._at(by_place[place], key) for key in hour_keys] for place in keyed]
+
+    def _collect(self, places, start_date, end_date):
+        """Hourly data per place, fetched in parallel batches."""
+        chunks = [places[i : i + CHUNK] for i in range(0, len(places), CHUNK)]
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+            fetched = pool.map(lambda c: self._hourly(c, start_date, end_date), chunks)
+            return {
+                place: hourly
+                for chunk, hourlies in zip(chunks, fetched)
+                for place, hourly in zip(chunk, hourlies)
+            }
 
     def _hourly(self, places, start_date, end_date):
         params = {

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { fetchRoutes } from './api'
+import { fetchHeatmap, fetchRoutes } from './api'
 import ForecastSlider from './components/ForecastSlider'
 import MapView from './components/MapView'
 import RiskLegend from './components/RiskLegend'
@@ -11,7 +11,28 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [forecastHour, setForecastHour] = useState(0)
+  const [heatmap, setHeatmap] = useState(null)
+  const [heatmapStatus, setHeatmapStatus] = useState('idle')
   const latestRequest = useRef(0)
+
+  // The heatmap loads after the routes, so the routes appear without waiting for it
+  const loadHeatmap = async (data, loadLb, requestId) => {
+    setHeatmap(null)
+    setHeatmapStatus('loading')
+    setForecastHour(0)
+    try {
+      const forecast = await fetchHeatmap({
+        points: data.corridor,
+        departure: data.departure,
+        loadLb,
+      })
+      if (requestId !== latestRequest.current) return
+      setHeatmap(forecast)
+      setHeatmapStatus('ready')
+    } catch {
+      if (requestId === latestRequest.current) setHeatmapStatus('error')
+    }
+  }
 
   const handleSubmit = async (trip) => {
     const requestId = ++latestRequest.current
@@ -22,6 +43,7 @@ function App() {
       if (requestId !== latestRequest.current) return
       setResult(data)
       setSelectedId(data.recommended_id)
+      loadHeatmap(data, trip.loadLb, requestId)
     } catch (e) {
       if (requestId !== latestRequest.current) return
       setError(e instanceof TypeError ? 'Cannot reach the server. Is the backend running?' : e.message)
@@ -32,7 +54,12 @@ function App() {
 
   return (
     <div className="relative h-full overflow-hidden">
-      <MapView result={result} selectedId={selectedId} />
+      <MapView
+        result={result}
+        selectedId={selectedId}
+        heatmap={heatmap}
+        forecastHour={forecastHour}
+      />
       <Sidebar
         loading={loading}
         error={error}
@@ -45,7 +72,12 @@ function App() {
         <RiskLegend />
       </div>
       <div className="absolute bottom-6 left-[calc(396px+(100%-396px)/2)] z-10 -translate-x-1/2">
-        <ForecastSlider hour={forecastHour} onChange={setForecastHour} />
+        <ForecastSlider
+          hour={forecastHour}
+          onChange={setForecastHour}
+          start={heatmap?.start}
+          status={heatmapStatus}
+        />
       </div>
     </div>
   )
