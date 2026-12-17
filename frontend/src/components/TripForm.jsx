@@ -16,7 +16,7 @@ function Field({ label, children }) {
 
 const shortPlace = (text) => text.split(',')[0].trim()
 
-function Summary({ trip, onEdit }) {
+function Summary({ trip, simulate, onEdit }) {
   const when = new Date(`${trip.date}T${trip.time}`).toLocaleDateString([], {
     weekday: 'short',
     day: 'numeric',
@@ -30,7 +30,7 @@ function Summary({ trip, onEdit }) {
         </p>
         <p className="mt-0.5 truncate text-xs font-light text-white/50">
           {when} · {trip.time} · {Number(trip.loadLb).toLocaleString()} lb
-          {trip.simulate && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5">Simulated</span>}
+          {simulate && <span className="ml-2 rounded-full bg-white/10 px-2 py-0.5">Simulated</span>}
         </p>
       </div>
       <button
@@ -44,17 +44,33 @@ function Summary({ trip, onEdit }) {
   )
 }
 
-export default function TripForm({ loading, collapsed, onSubmit, onEdit }) {
+export default function TripForm({ loading, collapsed, simulate, onSimulate, onSubmit, onEdit }) {
   const [trip, setTrip] = useState({
     origin: '',
     destination: '',
     date: '',
     time: '',
     loadLb: '',
-    simulate: false,
   })
 
   const update = (field) => (e) => setTrip({ ...trip, [field]: e.target.value })
+
+  const simulateToggle = (
+    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 transition hover:bg-white/8 select-none">
+      <span>
+        <span className="block text-sm font-light text-white">Simulate a storm</span>
+        <span className="block text-xs font-light text-white/40">Demo weather instead of the real forecast</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={simulate}
+        onChange={(e) => onSimulate(e.target.checked)}
+        className="peer sr-only"
+      />
+      <span className="relative h-5 w-9 shrink-0 rounded-full bg-white/15 transition peer-checked:bg-white/80 peer-focus-visible:ring-2 peer-focus-visible:ring-white/60 after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4 peer-checked:after:bg-black" />
+    </label>
+  )
 
   const swap = () => setTrip({ ...trip, origin: trip.destination, destination: trip.origin })
 
@@ -64,7 +80,14 @@ export default function TripForm({ loading, collapsed, onSubmit, onEdit }) {
     onSubmit({ ...rest, departure: `${date}T${time}`, loadLb: Number(trip.loadLb) })
   }
 
-  if (collapsed) return <Summary trip={trip} onEdit={onEdit} />
+  if (collapsed) {
+    return (
+      <div className="space-y-3">
+        <Summary trip={trip} simulate={simulate} onEdit={onEdit} />
+        {simulateToggle}
+      </div>
+    )
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3">
@@ -130,20 +153,7 @@ export default function TripForm({ loading, collapsed, onSubmit, onEdit }) {
           onChange={update('loadLb')}
         />
       </Field>
-      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 transition hover:bg-white/8 select-none">
-        <span>
-          <span className="block text-sm font-light text-white">Simulate a storm</span>
-          <span className="block text-xs font-light text-white/40">Demo weather instead of the real forecast</span>
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={trip.simulate}
-          onChange={(e) => setTrip({ ...trip, simulate: e.target.checked })}
-          className="peer sr-only"
-        />
-        <span className="relative h-5 w-9 shrink-0 rounded-full bg-white/15 transition peer-checked:bg-white/80 peer-focus-visible:ring-2 peer-focus-visible:ring-white/60 after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-white after:transition peer-checked:after:translate-x-4 peer-checked:after:bg-black" />
-      </label>
+      {simulateToggle}
       <button
         type="submit"
         disabled={loading}

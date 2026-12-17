@@ -17,7 +17,9 @@ function App() {
   const [heatmapStatus, setHeatmapStatus] = useState('idle')
   const [heatmapError, setHeatmapError] = useState(null)
   const [showCheckpoints, setShowCheckpoints] = useState(false)
+  const [simulate, setSimulate] = useState(false)
   const latestRequest = useRef(0)
+  const lastTrip = useRef(null)
 
   // The heatmap loads after the routes, so the routes appear without waiting for it
   const loadHeatmap = async (data, loadLb, requestId) => {
@@ -46,12 +48,13 @@ function App() {
     }
   }
 
-  const handleSubmit = async (trip) => {
+  const handleSubmit = async (trip, useSimulation = simulate) => {
+    lastTrip.current = trip
     const requestId = ++latestRequest.current
     setLoading(true)
     setError(null)
     try {
-      const data = await fetchRoutes(trip)
+      const data = await fetchRoutes({ ...trip, simulate: useSimulation })
       if (requestId !== latestRequest.current) return false
       setResult(data)
       setSelectedId(data.recommended_id)
@@ -64,6 +67,12 @@ function App() {
     } finally {
       if (requestId === latestRequest.current) setLoading(false)
     }
+  }
+
+  // Switching the storm on or off re-runs the last search with the new weather
+  const handleSimulate = (on) => {
+    setSimulate(on)
+    if (lastTrip.current) handleSubmit(lastTrip.current, on)
   }
 
   return (
@@ -80,6 +89,8 @@ function App() {
         error={error}
         result={result}
         selectedId={selectedId}
+        simulate={simulate}
+        onSimulate={handleSimulate}
         onSelect={setSelectedId}
         onSubmit={handleSubmit}
       />
