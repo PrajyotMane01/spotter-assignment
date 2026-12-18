@@ -1,5 +1,7 @@
 # Spotter: Weather-Aware Truck Routing
 
+**Live app:** https://spotter-app-ruddy.vercel.app (API: https://spotter-api-red.vercel.app)
+
 A driver enters an origin, destination, departure time and load weight. The app gets 3 truck routes, checks the weather along each one at the time the truck will actually be there, rates the risk, and recommends the safest route. A map shows the routes, checkpoints and a weather ribbon you can scrub 0 to 48 hours ahead.
 
 Built with React + Django. About 5 hours of work end to end. See [PLAN.md](PLAN.md) for the full design notes, sources and decisions.
