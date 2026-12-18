@@ -7,7 +7,14 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
-from .geo import ALLOWED_INTERVALS_MILES, cumulative_miles, sample_checkpoints, simplify, slice_path
+from .geo import (
+    ALLOWED_INTERVALS_MILES,
+    cumulative_miles,
+    haversine_miles,
+    sample_checkpoints,
+    simplify,
+    slice_path,
+)
 from .recommend import explain, rank_routes, summarize_route
 from .risk import classify_checkpoint, risk_score
 from .routing.base import RoutingError
@@ -41,6 +48,8 @@ MAX_ETA_OFFSET_S = 7 * 24 * 3600
 # Route lines sent to the map are simplified. Short trips get zoomed in close, so
 # they keep more detail: about 2 m of the real road for a short trip, growing to
 # about 7 m for a long one. That stays under a pixel or two even zoomed to street level.
+# Closer than this, origin and destination count as the same place (no trip to plan)
+MIN_TRIP_MILES = 0.1
 LINE_TOLERANCE_MIN_DEG = 0.00002
 LINE_TOLERANCE_MAX_DEG = 0.00006
 
@@ -72,6 +81,12 @@ def _resolve(geocoder, place):
     return geocoder.geocode(place)
 
 
+def _parse_time(value):
+    """An ISO 8601 time as an aware datetime (UTC when no zone is given)."""
+    when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+
 def _parse_trip(body):
     """Validate the request body; return (origin, destination, departure, load_lb, interval).
 
@@ -81,11 +96,9 @@ def _parse_trip(body):
     destination = _parse_place(body.get("destination"), "destination")
 
     try:
-        departure = datetime.fromisoformat(str(body.get("departure", "")).replace("Z", "+00:00"))
+        departure = _parse_time(body.get("departure", ""))
     except ValueError:
         raise BadRequest("departure must be an ISO 8601 date and time") from None
-    if departure.tzinfo is None:
-        departure = departure.replace(tzinfo=timezone.utc)
 
     try:
         load_lb = float(body.get("load_lb"))
@@ -157,9 +170,18 @@ def routes(request):
 
     simulated = body.get("simulate") is True
     try:
+        storm_start = _parse_time(body.get("storm_start")) if body.get("storm_start") else None
+    except ValueError:
+        return JsonResponse({"error": "storm_start must be an ISO 8601 date and time"}, status=400)
+    try:
         geocoder = get_geocoder()
         o_lng, o_lat, o_label = _resolve(geocoder, origin_q)
         d_lng, d_lat, d_label = _resolve(geocoder, destination_q)
+        if haversine_miles((o_lng, o_lat), (d_lng, d_lat)) < MIN_TRIP_MILES:
+            return JsonResponse(
+                {"error": "Origin and destination are the same place. Pick two different places."},
+                status=400,
+            )
         found = get_router().routes(
             (o_lng, o_lat),
             (d_lng, d_lat),
@@ -176,7 +198,7 @@ def routes(request):
         for c in checkpoints
     ]
     try:
-        weather_source = SimulatedWeather() if simulated else get_weather()
+        weather_source = SimulatedWeather(storm_start) if simulated else get_weather()
         forecast = iter(weather_source.forecast(asked))
     except WeatherError as e:
         return JsonResponse({"error": str(e)}, status=502)

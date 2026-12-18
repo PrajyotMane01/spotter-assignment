@@ -31,7 +31,11 @@ const SMUDGE_LAYERS = [
 ]
 
 const DEFAULT_SPACING_MILES = 10
-const FIT_PADDING = { top: 70, right: 70, bottom: 150, left: 440 }
+// Room for the side panel on a wide screen; on a phone the panels sit below the map
+const fitPadding = (map) =>
+  map.getContainer().clientWidth < 768
+    ? { top: 30, right: 30, bottom: 30, left: 30 }
+    : { top: 70, right: 70, bottom: 150, left: 440 }
 
 function routeCollection(routes, selectedId) {
   return {
@@ -234,6 +238,7 @@ export default function MapView({
   showCheckpoints,
   pins,
   forecastStyle,
+  searchId,
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
@@ -276,7 +281,9 @@ export default function MapView({
     routes.forEach((route) =>
       route.segments.forEach((segment) => segment.coords.forEach((point) => bounds.extend(point))),
     )
-    map.fitBounds(bounds, { padding: FIT_PADDING, duration: 800 })
+    // A route with no line (or a single point) has nothing to fit
+    if (bounds.isEmpty()) return
+    map.fitBounds(bounds, { padding: fitPadding(map), maxZoom: 14, duration: 800 })
   }
 
   // The ribbon's shape and sample positions only change with the route or the
@@ -362,7 +369,9 @@ export default function MapView({
   })
 
   // New results: redraw and fit the view
-  useEffect(() => sync(true), [result])
+  // Routes and checkpoints follow the result; the camera moves only for a new search
+  useEffect(() => sync(false), [result])
+  useEffect(() => sync(true), [searchId])
   // New forecast data, or another route chosen
   useEffect(() => syncRibbon(), [heatmap, selectedId, result])
   useEffect(() => applyForecastStyle(), [forecastStyle])
@@ -381,12 +390,13 @@ export default function MapView({
     if (!map || !readyRef.current) return
     syncEndpoints()
     const picked = [pins?.origin, pins?.destination].filter(Boolean)
-    if (picked.length === 2) {
+    const samePlace = picked.length === 2 && picked[0].lng === picked[1].lng && picked[0].lat === picked[1].lat
+    if (picked.length === 2 && !samePlace) {
       const bounds = new mapboxgl.LngLatBounds()
       picked.forEach((place) => bounds.extend([place.lng, place.lat]))
-      map.fitBounds(bounds, { padding: FIT_PADDING, maxZoom: 11, duration: 900 })
-    } else if (picked.length === 1) {
-      map.flyTo({ center: [picked[0].lng, picked[0].lat], zoom: 9, padding: FIT_PADDING, duration: 900 })
+      map.fitBounds(bounds, { padding: fitPadding(map), maxZoom: 11, duration: 900 })
+    } else if (picked.length >= 1) {
+      map.flyTo({ center: [picked[0].lng, picked[0].lat], zoom: 9, padding: fitPadding(map), duration: 900 })
     }
   }, [pins])
   // Selecting another route: redraw only

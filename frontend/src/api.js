@@ -1,6 +1,6 @@
 const API_URL = import.meta.env.VITE_API_URL
 
-export async function fetchRoutes({ origin, destination, departure, loadLb, simulate }) {
+export async function fetchRoutes({ origin, destination, departure, loadLb, simulate, stormStart }) {
   const response = await fetch(`${API_URL}/api/routes`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -10,6 +10,7 @@ export async function fetchRoutes({ origin, destination, departure, loadLb, simu
       departure: new Date(departure).toISOString(),
       load_lb: loadLb,
       simulate: Boolean(simulate),
+      ...(stormStart && { storm_start: stormStart }),
     }),
   })
   const data = await response.json().catch(() => ({}))

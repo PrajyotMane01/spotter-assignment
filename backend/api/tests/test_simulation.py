@@ -49,3 +49,14 @@ class SimulatedWeatherTests(TestCase):
     def test_short_trip_still_gets_weather(self):
         series = SimulatedWeather().series([(-88.0, 41.6, 0), (-88.2, 41.5, 300)], START, 48)
         self.assertEqual(len(series[0]), 49)
+
+
+class StormStartTests(TestCase):
+    def test_a_later_departure_meets_the_same_storm_when_given_its_start(self):
+        start = datetime(2026, 12, 19, 14, tzinfo=timezone.utc)
+        later = start + timedelta(hours=24)
+        ask = [(-90.0, 41.0, later), (-89.0, 41.0, later + timedelta(hours=2))]
+        anchored = SimulatedWeather(storm_start=start).forecast(ask)
+        restarted = SimulatedWeather().forecast(ask)
+        # Anchored to the original departure the storm has faded by +24h
+        self.assertLess(anchored[0].wind_mph, restarted[0].wind_mph)

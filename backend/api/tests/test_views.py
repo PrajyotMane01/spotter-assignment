@@ -58,6 +58,35 @@ class BrokenWeather:
         raise WeatherError("Weather forecast unavailable: out of range")
 
 
+class StormStartViewTests(TestCase):
+    def test_bad_storm_start_is_a_400_and_a_good_one_is_accepted(self):
+        for name, fake in (
+            ("get_geocoder", FakeGeocoder()),
+            ("get_router", FakeRouter([Route(CALM_LINE, 55.0, 4000)])),
+        ):
+            patcher = patch(f"api.views.{name}", return_value=fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        body = {"origin": "A", "destination": "B", "departure": "2026-12-20T14:00:00Z", "load_lb": 42000, "simulate": True}
+        post = lambda b: self.client.post("/api/routes", json.dumps(b), content_type="application/json")
+        self.assertEqual(post({**body, "storm_start": "nonsense"}).status_code, 400)
+        self.assertEqual(post({**body, "storm_start": "2026-12-19T14:00:00Z"}).status_code, 200)
+
+
+class SamePlaceTests(TestCase):
+    def test_same_origin_and_destination_is_a_clear_400_and_skips_routing(self):
+        router = FakeRouter([Route(CALM_LINE, 55.0, 4000)])
+        for name, fake in (("get_geocoder", FakeGeocoder()), ("get_router", router), ("get_weather", FakeWeather())):
+            patcher = patch(f"api.views.{name}", return_value=fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        body = {"origin": "A", "destination": "A", "departure": "2026-12-18T12:00:00Z", "load_lb": 42000}
+        response = self.client.post("/api/routes", json.dumps(body), content_type="application/json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("same place", response.json()["error"])
+        self.assertEqual(router.calls, [])
+
+
 class RoutesViewTests(TestCase):
     def post(self, body):
         return self.client.post("/api/routes", json.dumps(body), content_type="application/json")

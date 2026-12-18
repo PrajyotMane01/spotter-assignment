@@ -47,9 +47,11 @@ body {
   color-scheme: dark;
 }
 
-/* Keep the Mapbox logo and attribution clear of the sidebar */
-.mapboxgl-map .mapboxgl-ctrl-bottom-left {
-  left: 412px;
+/* Keep the Mapbox logo and attribution clear of the sidebar (on a phone it is not beside the map) */
+@media (min-width: 768px) {
+  .mapboxgl-map .mapboxgl-ctrl-bottom-left {
+    left: 412px;
+  }
 }
 
 /* Checkpoint popups */

@@ -20,10 +20,15 @@ MIN_RADIUS_DEG = 0.15
 
 
 class SimulatedWeather:
+    def __init__(self, storm_start=None):
+        # When the storm's clock starts. Normally that is the departure, but a later
+        # departure checked against the same storm passes the original one here.
+        self.storm_start = storm_start
+
     def forecast(self, requests):
         if not requests:
             return []
-        origin = min(when for _, _, when in requests)
+        origin = self.storm_start or min(when for _, _, when in requests)
         storm = _Storm([(lng, lat) for lng, lat, _ in requests])
         return [storm.at(lng, lat, (when - origin).total_seconds() / 3600) for lng, lat, when in requests]
 

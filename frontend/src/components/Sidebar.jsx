@@ -3,7 +3,7 @@ import BackendStatus from './BackendStatus'
 import RouteCard from './RouteCard'
 import TripForm from './TripForm'
 
-export default function Sidebar({ loading, error, result, selectedId, simulate, onSelect, onSubmit, onPick }) {
+export default function Sidebar({ loading, updating, delay, error, result, selectedId, simulate, onSelect, onSubmit, onPick }) {
   // After a successful search the form folds into a one-line trip summary
   const [editing, setEditing] = useState(true)
   const search = async (trip) => {
@@ -11,7 +11,7 @@ export default function Sidebar({ loading, error, result, selectedId, simulate, 
   }
 
   return (
-    <aside className="glass absolute top-4 bottom-4 left-4 z-10 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col gap-5 overflow-y-auto no-scrollbar rounded-3xl p-5">
+    <aside className="glass relative z-20 flex flex-col gap-5 rounded-3xl p-5 md:absolute md:top-4 md:bottom-4 md:left-4 md:z-10 md:w-[380px] md:overflow-y-auto md:no-scrollbar">
       <header>
         <div className="flex items-center justify-between">
           <p className="text-xs font-light uppercase tracking-[0.2em] text-accent">Spotter</p>
@@ -46,11 +46,16 @@ export default function Sidebar({ loading, error, result, selectedId, simulate, 
           </div>
         )}
         {!error && result && (
-          <div className={`space-y-3 transition-opacity ${loading ? 'opacity-50' : ''}`}>
+          <div className={`space-y-3 transition-opacity ${loading || updating ? 'opacity-50' : ''}`}>
             <p className="text-sm font-light text-white/60">
               {result.origin.label.split(',').slice(0, 2).join(',')} to{' '}
               {result.destination.label.split(',').slice(0, 2).join(',')}
             </p>
+            {delay > 0 && (
+              <p className="text-xs font-light text-white/40">
+                Leaving {delay} hour{delay === 1 ? '' : 's'} after the planned departure.
+              </p>
+            )}
             {result.simulated && (
               <p className="text-xs font-light text-white/40">
                 Simulated storm. This is demo weather, not a real forecast.
