@@ -109,6 +109,17 @@ cd backend && ./venv/bin/python manage.py test    # 133 tests
 cd frontend && npm run lint && npm run build
 ```
 
+## Deploy (Vercel)
+
+Create two Vercel projects from this repo.
+
+| Project | Root directory | Environment variables |
+|---|---|---|
+| Backend | `backend` | `HERE_API_KEY`, `DJANGO_SECRET_KEY` (long random string), `DJANGO_DEBUG=false`, `ALLOWED_HOSTS=.vercel.app`, `CORS_ALLOWED_ORIGINS` (the frontend URL) |
+| Frontend | `frontend` | `VITE_API_URL` (the backend URL), `VITE_MAPBOX_TOKEN` |
+
+Deploy the backend first and note its URL, then the frontend, then set `CORS_ALLOWED_ORIGINS` on the backend and redeploy it. The forecast cache lives in memory, so on serverless it is often empty and each search may call Open-Meteo fresh.
+
 ## Known limitations
 
 - ETAs assume constant speed.
